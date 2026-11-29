@@ -11,7 +11,8 @@
     },
     "css_custom_failed": "커스텀 CSS 파일 로드 실패 ({path}): {error}",
     "css_theme_failed": "프리셋 테마 CSS 파일 로드 실패 ({path}): {error}",
-    "write_failed": "EPUB 파일 쓰기 실패 (깨진 책 방지를 위해 전송하지 않음): {path}"
+    "write_failed": "EPUB 파일 쓰기 실패 (깨진 책 방지를 위해 전송하지 않음): {path}",
+    "partial_remove_failed": "부분 EPUB 삭제 실패: {path}"
   },
   "cli": {
     "description": "Xteink X3 WebSync CLI / GUI 매니저",
@@ -1163,13 +1164,15 @@
     "syncing": "⏳ 동기화 실행 중...",
     "no_log": "(로그 없음)",
     "cancel_sync": "동기화 취소",
-    "request_error": "요청 결과를 확인하지 못했습니다. 상태를 새로고침해 확인하세요."
+    "request_error": "요청 결과를 확인하지 못했습니다. 상태를 새로고침해 확인하세요.",
+    "stop_inflight": "⚠️ 웹 대시보드 정지 시 진행 중 요청 {n}건이 남아 있습니다."
   },
   "opds": {
     "catalog_title": "X3 WebSync OPDS 카탈로그",
     "need_api_key": "❌ OPDS: LAN 공개 모드에는 api_key가 필요합니다.",
     "lan_warning": "⚠️ [OPDS] LAN 공개 모드 활성화 ({host}:{port}) — 평문 HTTP 통신이므로 보안 토큰 사용을 권장합니다.",
-    "start_failed": "❌ OPDS 서버 시작 실패: {error}"
+    "start_failed": "❌ OPDS 서버 시작 실패: {error}",
+    "stop_inflight": "⚠️ [OPDS] 정지 시 진행 중 요청 {n}건이 남아 있습니다."
   },
   "lock": {
     "timeout": "프로세스 락 획득 실패: {path}"
@@ -1213,6 +1216,7 @@
     "no_new_posts": "   => 💡 [{site}] 전송할 신규 포스트가 없습니다.",
     "new_posts": "📦 [{site}] 신규 포스트 {n}개 검출. 후처리 중...",
     "translate_site": "   => 🌐 [{site}] '{lang}' 언어로 번역 중...",
+    "translate_skip": "   => ⚠️ [{site}] 지원하지 않는 번역 언어 코드 '{lang}' — 번역을 건너뜁니다.",
     "summarize_site": "   => 🤖 [{site}] AI 요약 생성 중...",
     "digest_queued": "   => 💡 [{site}] 합본 대기열에 추가됨 ({n}건)",
     "no_pending_devices": "   => 💡 [{site}] 전송할 대상 기기가 없습니다.",
@@ -1260,6 +1264,7 @@
       "other_site": "기타",
       "ambiguous_source": "소스 설정을 구분할 수 없습니다. 미리보기를 새로고침한 뒤 기사를 다시 선택해 주세요.",
       "translate": "🌐 [{site}] '{lang}' 언어로 번역 중...",
+      "translate_skip": "⚠️ [{site}] 지원하지 않는 번역 언어 코드 '{lang}' — 번역을 건너뜁니다.",
       "summarize": "🤖 AI 요약 생성 중...",
       "digest_start": "\n=== 📚 선택 기사 일간 합본 빌드 및 전송 ===",
       "upload_ok": "🎉 전송 완료!",
@@ -1302,7 +1307,8 @@
     "translator": {
       "gtrans_fail": "googletrans 로드 실패 (번역 비활성): {error}",
       "fail": "⚠️ 번역 실패: {error}",
-      "bad_host": "LibreTranslate 호스트는 http(s)만 허용합니다: {host}"
+      "bad_host": "LibreTranslate 호스트는 http(s)만 허용합니다: {host}",
+      "bad_lang": "⚠️ 지원하지 않는 번역 언어 코드 '{lang}' — 원문을 유지합니다."
     },
     "epub_only": {
       "done": "📖 EPUB {count}개 생성 완료 (전송 안 함): {folder}"

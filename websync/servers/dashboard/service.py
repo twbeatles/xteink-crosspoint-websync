@@ -73,11 +73,21 @@ class WebDashboard:
         self._server = None
         self._thread = None
         self._running = False
+        pending = server.pending_requests if server is not None else 0
         if server:
             server.shutdown()
             server.server_close()
         if thread and thread is not threading.current_thread():
             thread.join(timeout=2.0)
+        # 정지 시점에 남아 있던 진행 중 요청을 기록한다 (동작 변경 없음).
+        if pending:
+            logger.warning(t("dashboard.stop_inflight", n=pending))
+
+    @property
+    def pending_requests(self) -> int:
+        """정지 전 확인용 진행 중 요청 수 (서버 없음 → 0)."""
+        server = self._server
+        return server.pending_requests if server is not None else 0
 
     @property
     def is_running(self) -> bool:

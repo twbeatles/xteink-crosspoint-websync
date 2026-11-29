@@ -1,6 +1,7 @@
 """HTTP response framing and bounded graceful connection shutdown."""
 
 import socket
+import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
@@ -26,6 +27,33 @@ class GracefulHTTPHandler(BaseHTTPRequestHandler):
                         remaining -= len(chunk)
                 except OSError:
                     pass
+
+
+class InflightTrackingMixin:
+    """진행 중 요청 수 추적 — stop() 시점의 잔여 요청을 로그에 남기기 위한 최소 계측.
+
+    동작 변경 없음: 카운터 증감만 하며 요청 처리를 가로채지 않는다.
+    """
+
+    def _init_inflight_tracking(self) -> None:
+        self._inflight_count = 0
+        self._inflight_lock = threading.Lock()
+
+    @property
+    def pending_requests(self) -> int:
+        return int(getattr(self, "_inflight_count", 0))
+
+    def process_request(self, request, client_address):  # noqa: D102
+        lock = getattr(self, "_inflight_lock", None)
+        if lock is None:
+            return super().process_request(request, client_address)
+        with lock:
+            self._inflight_count += 1
+        try:
+            super().process_request(request, client_address)
+        finally:
+            with lock:
+                self._inflight_count -= 1
 
 
 class ExclusiveBindMixin:

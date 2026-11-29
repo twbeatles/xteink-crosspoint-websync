@@ -360,7 +360,7 @@ run_sync_pipeline()
 | 동시성 | `threading.Lock()` + `sqlite3.connect(timeout=10.0)` |
 | 테이블 | `synced_posts(url, device_ip PK, site_name, title, synced_at)` — 레거시 DB는 `device_ip='*'`로 자동 마이그레이션 |
 | API | `needs_sync(url, target_ips)`, `mark_synced(..., device_ip)`, `is_synced_for_device()`, `remap_legacy_star_to_device(ip)` (파이프라인 시작 시 기본 기기로 자동 이관) |
-| 레거시 `*` | 마이그레이션 시 `device_ip='*'` 부여. **전 기기 완료로 취급하지 않음**. 동기화 시작 시 첫 대상 IP로 이관 |
+| 레거시 `*` | 마이그레이션 시 `device_ip='*'` 부여. **전 기기 완료로 취급하지 않음**. 동기화 시작 시 첫 대상 IP로 이관하며, 첫 대상이 아닌 기기의 `*` 행은 유지되어 해당 기기에서 재전송 대상으로 남는다 |
 | 여러 PC | 회귀 테스트: `tests/test_multi_pc_pipeline.py`·`tests/test_multi_pc_history.py` (v1.2.5). 이력 키는 PC별 `dev_…`. 공유 `synced_posts.json`의 `devices`(id·hosts·alias_ids·primary)로 **모든 PC의 기본 기기**(주소 무관)와 **같은 설정 주소**의 추가 기기를 한 기기로 묶는다. 다른 ID는 `x3_primary_device_alias_ids` / `x3_devices[].alias_ids`에 남겨 `alias_keys`로 조회. 조회용 `crosspoint.local`을 주소 일치로 쓰지 않음. 상세는 `docs/DEVELOPER.md` |
 
 ---

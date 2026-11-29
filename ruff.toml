@@ -10,6 +10,7 @@ fixable = []
 "tests/conftest.py" = ["E402"]
 "tests/test_backup_interleavings.py" = ["E402"]
 "tests/test_pipeline_failure_recovery.py" = ["E402"]
+"tests/test_pipeline_cancel_push.py" = ["E402"]
 "tests/test_pipeline_http_integration.py" = ["E402"]
 # Entry point: pythonw stdout/UTF-8 guards must precede project imports
 # (import-time logging would crash with stdout=None).

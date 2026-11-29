@@ -92,7 +92,7 @@ def test_upload_to_targets_partial_failure():
         path = f.name
     try:
 
-        def side_effect(file_path, ip, safe_filename, timeout, remote_dir=None):
+        def side_effect(file_path, ip, safe_filename, timeout, remote_dir=None, **kwargs):
             return ip == "10.0.0.1"
 
         with patch.object(u, "_upload_to_ip", side_effect=side_effect):
@@ -218,6 +218,83 @@ def test_upload_to_ip_root_no_path_query():
         ) as mpost:
             u._upload_to_ip(path, "10.0.0.1", "book.epub", 30)
         assert mpost.call_args.args[0] == "http://10.0.0.1/upload"
+    finally:
+        os.remove(path)
+
+
+def test_upload_to_targets_collects_per_thread_errors_locally():
+    """워커 스레드가 공유 last_errors에 직접 쓰지 않고 끝에만 병합한다."""
+    u = X3Uploader("10.0.0.1", devices=[{"name": "B", "ip": "10.0.0.2"}])
+
+    def side_effect(file_path, ip, safe_filename, timeout, remote_dir=None, errors=None):
+        assert errors is not None
+        errors[ip] = f"boom-{ip}"
+        return False
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".epub") as f:
+        f.write(b"data")
+        path = f.name
+    try:
+        with patch.object(u, "_upload_to_ip", side_effect=side_effect):
+            results = u.upload_to_targets(path)
+        assert results == {"10.0.0.1": False, "10.0.0.2": False}
+        assert u.last_errors == {
+            "10.0.0.1": "boom-10.0.0.1",
+            "10.0.0.2": "boom-10.0.0.2",
+        }
+    finally:
+        os.remove(path)
+
+
+def test_upload_to_targets_concurrent_calls_do_not_clobber_errors():
+    """동시 호출이 서로의 진단 메시지를 리셋으로 유실하지 않는다."""
+    import threading
+
+    u = X3Uploader("10.0.0.1", devices=[{"name": "B", "ip": "10.0.0.2"}])
+    # 2호출 x 2기기 = 워커 4개가 모두 모인 뒤에야 풀어준다.
+    barrier = threading.Barrier(4)
+    outcomes = {}
+
+    def side_effect(file_path, ip, safe_filename, timeout, remote_dir=None, errors=None):
+        assert errors is not None
+        barrier.wait(timeout=10)
+        errors[ip] = f"boom-{ip}"
+        return False
+
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".epub") as f:
+        f.write(b"data")
+        path = f.name
+    try:
+        def run(tag):
+            outcomes[tag] = u.upload_to_targets(path)
+
+        # patch 경합을 피하려고 두 스레드를 하나의 공유 mock 안에서 실행한다.
+        with patch.object(u, "_upload_to_ip", side_effect=side_effect):
+            threads = [threading.Thread(target=run, args=(tag,)) for tag in ("a", "b")]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(timeout=30)
+        assert outcomes["a"] == {"10.0.0.1": False, "10.0.0.2": False}
+        assert outcomes["b"] == {"10.0.0.1": False, "10.0.0.2": False}
+        # 마지막에 끝난 호출의 완전한 병합본이 남는다 (빈 dict·부분본 금지).
+        assert u.last_errors == {
+            "10.0.0.1": "boom-10.0.0.1",
+            "10.0.0.2": "boom-10.0.0.2",
+        }
+    finally:
+        os.remove(path)
+
+
+def test_upload_to_ip_direct_call_keeps_compat_last_errors():
+    """단건 전송 경로는 기존처럼 self.last_errors에 직접 기록한다 (호환)."""
+    u = X3Uploader("10.0.0.1")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".epub") as f:
+        f.write(b"data")
+        path = f.name
+    try:
+        assert u._upload_to_ip(path, "", "book.epub", 30) is False
+        assert "" in u.last_errors or "10.0.0.1" in u.last_errors or u.last_errors
     finally:
         os.remove(path)
 

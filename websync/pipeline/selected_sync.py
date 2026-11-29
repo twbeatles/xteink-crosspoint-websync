@@ -8,6 +8,13 @@ from typing import Callable, Optional
 
 from websync.i18n import t
 from websync.pipeline.sources import selected_source_groups
+from websync.pipeline.statuses import (
+    BACKUP_PULL_FAILED,
+    BACKUP_PUSH_FAILED,
+    CANCELLED,
+    COMPLETED,
+    NO_TARGETS,
+)
 from websync.pipeline.summarizer import Summarizer
 from websync.pipeline.translator import Translator
 from websync.pipeline.upload_results import (
@@ -54,7 +61,7 @@ def sync_selected_articles(
         pull_result = service.maybe_backup_pull(log_callback=log)
         if pull_result.get("ok") is False:
             service._last_pipeline_result = {
-                "status": "backup_pull_failed",
+                "status": BACKUP_PULL_FAILED,
                 "success": False,
                 "message": pull_result.get("message", ""),
             }
@@ -84,8 +91,8 @@ def _push_after_selected_sync(service, ok: bool, log_callback) -> bool:
     # 취소 상태는 사용자가 본 결과이므로 push 실패로 덮어쓰지 않는다.
     status = (
         previous.get("status")
-        if previous.get("status") == "cancelled"
-        else "backup_push_failed"
+        if previous.get("status") == CANCELLED
+        else BACKUP_PUSH_FAILED
     )
     try:
         push_result = service.maybe_backup_push(log_callback=log_callback)
@@ -119,7 +126,7 @@ def _sync_selected_locked(
 
     def stop_cancelled() -> bool:
         log(t("pipeline.cancelled"))
-        service._last_pipeline_result = {"status": "cancelled", "success": False}
+        service._last_pipeline_result = {"status": CANCELLED, "success": False}
         return False
 
     service._reload_config()
@@ -143,7 +150,7 @@ def _sync_selected_locked(
 
     if not target_ips:
         log(t("pipeline.no_targets"))
-        service._last_pipeline_result = {"status": "no_targets", "success": False}
+        service._last_pipeline_result = {"status": NO_TARGETS, "success": False}
         return False
 
     summarizer = Summarizer(config, logger=service.logger)
@@ -166,7 +173,9 @@ def _sync_selected_locked(
     for source_key, arts in articles_by_site.items():
         site_name = arts[0]["_source_name"]
         translate_to = source_options[source_key].get("translate_to", "").strip()
-        if translate_to and translator.is_available_for_site(translate_to):
+        if translate_to and not translator.is_supported_language(translate_to):
+            log(t("pipeline.selected.translate_skip", site=site_name, lang=translate_to))
+        elif translate_to and translator.is_available_for_site(translate_to):
             log(t("pipeline.selected.translate", site=site_name, lang=translate_to))
             for art in arts:
                 if cancel_requested():
@@ -218,7 +227,7 @@ def _sync_selected_locked(
             if getattr(service, "is_cancel_requested", lambda: False)():
                 log(t("pipeline.cancelled"))
                 service._last_pipeline_result = {
-                    "status": "cancelled",
+                    "status": CANCELLED,
                     "success": False,
                 }
                 return False
@@ -226,7 +235,7 @@ def _sync_selected_locked(
                 if getattr(service, "is_cancel_requested", lambda: False)():
                     log(t("pipeline.cancelled"))
                     service._last_pipeline_result = {
-                        "status": "cancelled",
+                        "status": CANCELLED,
                         "success": False,
                     }
                     return False
@@ -286,7 +295,7 @@ def _sync_selected_locked(
             if getattr(service, "is_cancel_requested", lambda: False)():
                 log(t("pipeline.cancelled"))
                 service._last_pipeline_result = {
-                    "status": "cancelled",
+                    "status": CANCELLED,
                     "success": False,
                 }
                 return False
@@ -312,7 +321,7 @@ def _sync_selected_locked(
             if getattr(service, "is_cancel_requested", lambda: False)():
                 log(t("pipeline.cancelled"))
                 service._last_pipeline_result = {
-                    "status": "cancelled",
+                    "status": CANCELLED,
                     "success": False,
                 }
                 return False
@@ -320,7 +329,7 @@ def _sync_selected_locked(
                 if getattr(service, "is_cancel_requested", lambda: False)():
                     log(t("pipeline.cancelled"))
                     service._last_pipeline_result = {
-                        "status": "cancelled",
+                        "status": CANCELLED,
                         "success": False,
                     }
                     return False
@@ -371,7 +380,7 @@ def _sync_selected_locked(
 
     overall_ok = success_count == actual_work and partial_count == 0
     service._last_pipeline_result = {
-        "status": "completed",
+        "status": COMPLETED,
         "success": overall_ok,
         "success_count": success_count,
         "partial_count": partial_count,

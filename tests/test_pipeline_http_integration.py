@@ -482,3 +482,49 @@ def test_preview_identity_build_only_and_selected_translation(tmp_path, merge_mo
         assert len(paths) == 2 and len(set(paths)) == 2
     finally:
         srv.stop()
+
+
+def test_PIPE_unsupported_translate_code_skipped_with_log(tmp_path):
+    """미지원 translate_to 코드는 예외 없이 건너뛰고 로그를 남긴다."""
+    from unittest.mock import MagicMock
+
+    srv = FakeCrosspointServer().start()
+    try:
+        sites = [
+            {
+                "name": "Blog",
+                "type": "rss",
+                "url": "https://blog.example/feed",
+                "limit": 10,
+                "enabled": True,
+                "translate_to": "xx!!",
+            }
+        ]
+        svc, db, cm = _make_service(str(tmp_path), srv.host, sites=sites)
+        cm.patch_fields(
+            translation={
+                "enabled": True,
+                "provider": "libretranslate",
+                "libretranslate_host": "http://127.0.0.1:1",
+                "libretranslate_api_key": "",
+            }
+        )
+        logs: list[str] = []
+        scraper = MagicMock()
+        scraper.fetch_articles.side_effect = lambda _site: [_article("A")]
+        scraper.last_fetch_stats = {}
+        with (
+            patch.object(ScraperFactory, "get_scraper", return_value=scraper),
+            patch("websync.pipeline.sync_pipeline.ToastNotifier.show_toast"),
+            patch(
+                "urllib.request.urlopen",
+                side_effect=AssertionError("must not translate"),
+            ),
+        ):
+            assert svc.run_sync_pipeline(log_callback=logs.append) is True
+        # 번역 중 로그가 아니라 건너뜀 로그에 코드가 남는다.
+        assert any("xx!!" in m and "건너" in m for m in logs)
+        assert len(srv.state.uploads) == 1
+        assert len(_db_rows(db)) == 1
+    finally:
+        srv.stop()

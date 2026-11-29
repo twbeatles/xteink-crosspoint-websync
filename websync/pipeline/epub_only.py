@@ -11,6 +11,7 @@ from typing import Callable, Optional
 
 from websync.i18n import t
 from websync.pipeline.sources import selected_source_groups
+from websync.pipeline.statuses import CANCELLED, COMPLETED
 
 
 def build_selected_epubs(
@@ -86,7 +87,7 @@ def build_selected_epubs(
             )
         )
         service._last_pipeline_result = {
-            "status": "cancelled" if cancelled else "completed",
+            "status": CANCELLED if cancelled else COMPLETED,
             "success": not cancelled,
             "paths": paths,
         }

@@ -16,6 +16,13 @@ from websync.pipeline.preview import preview_articles as run_preview_articles
 from websync.pipeline.selected_sync import (
     sync_selected_articles as run_sync_selected_articles,
 )
+from websync.pipeline.statuses import (
+    BACKUP_PULL_FAILED,
+    BACKUP_PUSH_FAILED,
+    CANCELLED,
+    FAILED,
+    RUNNING,
+)
 from websync.pipeline.sync_pipeline import run_sync_pipeline_locked
 from websync.upload.uploader import X3Uploader
 
@@ -52,6 +59,7 @@ class SyncService:
         self.logger = logger if logger is not None else get_logger()
         self.backup_sync = BackupSyncService(self.config_manager, self.db, self.logger)
         self._last_pipeline_result: dict = {}
+        self._result_lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._job_active = threading.Event()
         self._job_state_lock = threading.Lock()
@@ -110,7 +118,19 @@ class SyncService:
         return self._process_lock.is_held_by_other()
 
     def get_last_pipeline_result(self) -> dict:
-        return dict(self._last_pipeline_result)
+        with self._result_lock:
+            return dict(self._last_pipeline_result)
+
+    def set_last_pipeline_result(self, result: dict) -> None:
+        """마지막 파이프라인 결과를 스레드 안전하게 교체 (내부 복사본 보관).
+
+        파이프라인 모듈(sync_pipeline 등)은 덕타이핑 계약상
+        ``service._last_pipeline_result`` 속성에 직접 대입한다.
+        모든 기록 경로는 재바인딩만 하고 제자리 변경을 하지 않으므로,
+        locked copy는 항상 일관된 스냅샷이다.
+        """
+        with self._result_lock:
+            self._last_pipeline_result = dict(result)
 
     def request_cancel(self) -> None:
         """실행 중인 파이프라인에 취소 요청 (사이트 경계에서 중단)."""
@@ -319,7 +339,7 @@ class SyncService:
                 return False
             self.clear_cancel()
             self._job_active.set()
-            self._last_pipeline_result = {"status": "running", "success": False}
+            self.set_last_pipeline_result({"status": RUNNING, "success": False})
         return True
 
     def _release_pipeline_locks(self) -> None:
@@ -330,11 +350,13 @@ class SyncService:
             self._pipeline_lock.release()
 
     def record_job_failure(self, error: Exception) -> None:
-        self._last_pipeline_result = {
-            "status": "failed",
-            "success": False,
-            "message": str(error),
-        }
+        self.set_last_pipeline_result(
+            {
+                "status": FAILED,
+                "success": False,
+                "message": str(error),
+            }
+        )
 
     def _run_pipeline_body(
         self,
@@ -344,23 +366,65 @@ class SyncService:
         """락 보유 전제 하에 pull → 동기화 → push 실행."""
         pull_result = self.maybe_backup_pull(log_callback=log_callback)
         if pull_result.get("ok") is False:
-            self._last_pipeline_result = {
-                "status": "backup_pull_failed",
-                "success": False,
-                "message": pull_result.get("message", ""),
-            }
+            self.set_last_pipeline_result(
+                {
+                    "status": BACKUP_PULL_FAILED,
+                    "success": False,
+                    "message": pull_result.get("message", ""),
+                }
+            )
             return False
-        ok = self._run_sync_pipeline_locked(log_callback, progress_callback)
-        push_result = self.maybe_backup_push(log_callback=log_callback)
+        # marked: 이번 실행이 기록한 이력 수. 전송 성공+마킹 뒤 push 전에
+        # 취소·종료·예외가 끼어도 기록분은 공유 폴더에 best-effort로 내보낸다
+        # (ISSUE-002; 선택 동기화의 _push_after_selected_sync와 대칭).
+        # 진행 중 POST를 강제 종료하지는 않는다.
+        state = {"marked": 0}
+        try:
+            ok = self._run_sync_pipeline_locked(
+                log_callback, progress_callback, state=state
+            )
+        except Exception:
+            if state.get("marked", 0) > 0:
+                try:
+                    self.maybe_backup_push(log_callback=log_callback)
+                except Exception as push_error:
+                    self.logger.warning(
+                        t("pipeline.backup.flush_fail", error=push_error)
+                    )
+            raise
+        return self._push_after_full_sync(ok, log_callback)
+
+    def _push_after_full_sync(self, ok: bool, log_callback) -> bool:
+        """동기화 뒤 공유 폴더 push. 선택 동기화와 동일한 취소 보존 규칙."""
+        previous = self.get_last_pipeline_result()
+        # 취소 상태는 사용자가 본 결과이므로 push 실패로 덮어쓰지 않는다.
+        status = (
+            previous.get("status")
+            if previous.get("status") == CANCELLED
+            else BACKUP_PUSH_FAILED
+        )
+        try:
+            push_result = self.maybe_backup_push(log_callback=log_callback)
+        except Exception as e:
+            self.logger.warning(t("pipeline.backup.flush_fail", error=e))
+            self.set_last_pipeline_result(
+                {
+                    **previous,
+                    "status": status,
+                    "success": False,
+                    "message": str(e),
+                }
+            )
+            return False
         if push_result.get("ok") is False:
-            self._last_pipeline_result = {
-                **self._last_pipeline_result,
-                "status": "backup_push_failed"
-                if ok
-                else self._last_pipeline_result.get("status", "failed"),
-                "success": False,
-                "backup_push": push_result,
-            }
+            self.set_last_pipeline_result(
+                {
+                    **previous,
+                    "status": status,
+                    "success": False,
+                    "backup_push": push_result,
+                }
+            )
             return False
         return ok
 
@@ -426,8 +490,9 @@ class SyncService:
         self,
         log_callback: Optional[Callable[[str], None]] = None,
         progress_callback: Optional[Callable[[int, int], None]] = None,
+        state: Optional[dict] = None,
     ) -> bool:
-        return run_sync_pipeline_locked(self, log_callback, progress_callback)
+        return run_sync_pipeline_locked(self, log_callback, progress_callback, state)
 
     def preview_articles(
         self,

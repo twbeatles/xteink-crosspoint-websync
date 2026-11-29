@@ -1,6 +1,6 @@
 """Xteink X3 WebSync Manager 패키지"""
 
-__version__ = "1.4.2"
+__version__ = "1.4.3"
 
 from websync.config.manager import ConfigManager
 from websync.gui.app import SyncAppGui

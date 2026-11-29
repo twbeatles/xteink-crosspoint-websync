@@ -8,6 +8,20 @@ from concurrent.futures import ThreadPoolExecutor
 
 from websync.i18n import t
 
+_LANG_CODE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?$")
+
+# googletrans 미설치 환경용 허용 코드 (소문자 비교).
+# googletrans가 있으면 그 LANGUAGES를 정본으로 쓴다.
+_COMMON_LANG_CODES = frozenset(
+    """
+    af am ar az be bg bn bs ca ceb co cs cy da de el en eo es et eu fa fi fr fy
+    ga gd gl gu ha haw he hi hmn hr ht hu hy id ig is it iw ja jv ka kk km kn ko
+    ku ky la lb lo lt lv mg mi mk ml mn mr ms mt my ne nl no ny or pa pl ps pt
+    ro ru sd si sk sl sm sn so sq sr st su sv sw ta te tg th tk tl tr tt ug uk
+    ur uz vi xh yi yo zh zu zh-cn zh-tw pt-br pt-pt en-us en-gb
+    """.split()
+)
+
 
 class Translator:
     """기사 HTML을 지정 언어로 번역하는 클래스."""
@@ -42,11 +56,33 @@ class Translator:
     def is_available(self) -> bool:
         return self.enabled
 
+    @staticmethod
+    def is_supported_language(code: object) -> bool:
+        """자유 입력 언어코드의 허용 여부를 판단합니다 (네트워크 없음)."""
+        text = code.strip() if isinstance(code, str) else ""
+        if not _LANG_CODE_RE.fullmatch(text):
+            return False
+        low = text.lower()
+        try:
+            from googletrans import LANGUAGES
+
+            known = {str(k).lower() for k in LANGUAGES}
+            return (
+                low in known
+                or low.replace("-", "_") in known
+                or low.replace("_", "-") in known
+            )
+        except Exception:
+            return low in _COMMON_LANG_CODES
+
     def is_available_for_site(self, translate_to: str) -> bool:
         """사이트별 translate_to가 설정된 경우 번역 가능 여부를 판단합니다."""
         if not self.enabled:
             return False
         if not (translate_to or "").strip():
+            return False
+        # 미지원 코드는 조용히 False — 호출 측(파이프라인)이 사이트 단위로 로그한다.
+        if not self.is_supported_language(translate_to):
             return False
         if self.provider == "googletrans":
             return self._get_gtrans() is not None
@@ -126,6 +162,9 @@ class Translator:
     ) -> str:
         """HTML 내 텍스트 노드만 번역. 태그 구조는 보존."""
         if not target_lang:
+            return html_content
+        if not self.is_supported_language(target_lang):
+            self._warn(t("pipeline.translator.bad_lang", lang=str(target_lang)[:32]))
             return html_content
         self._deadline = time.monotonic() + self.ARTICLE_TIMEOUT
         try:

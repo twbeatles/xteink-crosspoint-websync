@@ -118,6 +118,7 @@ a = Analysis(
         'websync.pipeline.sync_pipeline', 'websync.pipeline.preview',
         'websync.pipeline.selected_sync', 'websync.pipeline.article_keys',
         'websync.pipeline.epub_only', 'websync.pipeline.sources',
+        'websync.pipeline.statuses',
         'websync.pipeline.upload_results',
         'websync.pipeline.log_util', 'websync.pipeline.summarizer',
         'websync.pipeline.translator',

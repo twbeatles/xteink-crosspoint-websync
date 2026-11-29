@@ -12,6 +12,16 @@ from websync.i18n import t
 from websync.integrations.notifier import ToastNotifier
 from websync.pipeline.article_keys import article_sync_key
 from websync.pipeline.sources import source_id, source_metadata
+from websync.pipeline.statuses import (
+    CANCELLED,
+    COMPLETED,
+    DB_ERROR,
+    EMPTY_FETCH,
+    ERRORS,
+    NO_NEW,
+    NO_SITES,
+    NO_TARGETS,
+)
 from websync.pipeline.summarizer import Summarizer
 from websync.pipeline.translator import Translator
 from websync.pipeline.upload_results import (
@@ -34,7 +44,13 @@ def run_sync_pipeline_locked(
     service,
     log_callback: Optional[Callable[[str], None]] = None,
     progress_callback: Optional[Callable[[int, int], None]] = None,
+    state: Optional[dict] = None,
 ) -> bool:
+    # state["marked"] accumulates history rows committed by this run so the
+    # caller can best-effort push them even when unwinding via exception
+    # (ISSUE-002). None keeps the runner usable without bookkeeping.
+    if state is not None:
+        state.setdefault("marked", 0)
     def log(msg: str):
         service.logger.info(msg)
         if log_callback:
@@ -55,8 +71,10 @@ def run_sync_pipeline_locked(
 
     def stop_cancelled() -> bool:
         log(t("pipeline.cancelled"))
+        # 덕타이핑 계약: 호출자가 MagicMock일 수 있어 속성에 직접 기록한다.
+        # 항상 재바인딩하며 제자리 변경은 하지 않는다.
         service._last_pipeline_result = {
-            "status": "cancelled",
+            "status": CANCELLED,
             "success": False,
             "failed_sites": list(failed_sites),
         }
@@ -96,7 +114,7 @@ def run_sync_pipeline_locked(
         ToastNotifier.show_toast(
             t("toast.fail_title"), t("toast.no_sites"), is_error=True
         )
-        service._last_pipeline_result = {"status": "no_sites", "success": False}
+        service._last_pipeline_result = {"status": NO_SITES, "success": False}
         return False
 
     total_sites = len(enabled_sites)
@@ -122,7 +140,7 @@ def run_sync_pipeline_locked(
             t("toast.no_targets"),
             is_error=True,
         )
-        service._last_pipeline_result = {"status": "no_targets", "success": False}
+        service._last_pipeline_result = {"status": NO_TARGETS, "success": False}
         return False
 
     # 레거시 device_ip='*' 이력을 기본 기기 이력 키로 1회 이관
@@ -155,7 +173,7 @@ def run_sync_pipeline_locked(
 
         if getattr(service, "is_cancel_requested", lambda: False)():
             log(t("pipeline.cancelled"))
-            service._last_pipeline_result = {"status": "cancelled", "success": False}
+            service._last_pipeline_result = {"status": CANCELLED, "success": False}
             ToastNotifier.show_toast(
                 t("toast.cancel_title"), t("toast.cancelled"), is_error=True
             )
@@ -214,7 +232,9 @@ def run_sync_pipeline_locked(
             actual_work_sites += 1
             log(t("pipeline.new_posts", site=name, n=len(new_articles)))
 
-            if translate_to and translator.is_available_for_site(translate_to):
+            if translate_to and not translator.is_supported_language(translate_to):
+                log(t("pipeline.translate_skip", site=name, lang=translate_to))
+            elif translate_to and translator.is_available_for_site(translate_to):
                 log(t("pipeline.translate_site", site=name, lang=translate_to))
                 for art in new_articles:
                     # 기사당 네트워크 호출이라 사이트 경계까지 기다리지 않고 취소에 반응한다
@@ -262,7 +282,7 @@ def run_sync_pipeline_locked(
                     if getattr(service, "is_cancel_requested", lambda: False)():
                         log(t("pipeline.cancelled"))
                         service._last_pipeline_result = {
-                            "status": "cancelled",
+                            "status": CANCELLED,
                             "success": False,
                             "failed_sites": list(failed_sites),
                         }
@@ -290,11 +310,13 @@ def run_sync_pipeline_locked(
                     )
                     if mark_batch:
                         db.mark_synced_many(mark_batch)
+                        if state is not None:
+                            state["marked"] += len(mark_batch)
                 for ip, ok in upload_results.items():
                     status = "✅" if ok else "❌"
                     detail = ""
                     if not ok:
-                        err = getattr(uploader, "last_errors", {}).get(ip)
+                        err = uploader.get_last_errors().get(ip)
                         if err:
                             detail = t("pipeline.upload_detail", error=err)
                     log(
@@ -336,7 +358,7 @@ def run_sync_pipeline_locked(
             log(t("pipeline.db_error", site=name, error=e))
             note_failed(name)
             service._last_pipeline_result = {
-                "status": "db_error",
+                "status": DB_ERROR,
                 "success": False,
                 "message": str(e),
                 "failed_sites": list(failed_sites),
@@ -390,7 +412,7 @@ def run_sync_pipeline_locked(
                     if getattr(service, "is_cancel_requested", lambda: False)():
                         log(t("pipeline.cancelled"))
                         service._last_pipeline_result = {
-                            "status": "cancelled",
+                            "status": CANCELLED,
                             "success": False,
                             "failed_sites": list(failed_sites),
                         }
@@ -428,11 +450,13 @@ def run_sync_pipeline_locked(
                     )
                     if mark_batch:
                         db.mark_synced_many(mark_batch)
+                        if state is not None:
+                            state["marked"] += len(mark_batch)
                 for ip, ok in upload_results.items():
                     status = "✅" if ok else "❌"
                     detail = ""
                     if not ok:
-                        err = getattr(uploader, "last_errors", {}).get(ip)
+                        err = uploader.get_last_errors().get(ip)
                         if err:
                             detail = t("pipeline.upload_detail", error=err)
                     log(
@@ -477,11 +501,12 @@ def run_sync_pipeline_locked(
     if progress_callback:
         progress_callback(total_sites, total_sites)
 
-    # 합본 모드는 단일 업로드 결과로 성공 판정 (N1 — per_site 카운터와 분리)
+    # 합본 모드는 다이제스트 자체 성패로 판정 (ISSUE-003 — per_site와 분리).
+    # 수집 단계 사이트 오류는 failed_sites/site_errors로 보존하고 partial로만 표시한다.
     if epub_merge_mode == "daily_digest" and digest_attempted:
-        overall_ok = digest_success and site_errors == 0
+        overall_ok = digest_success
         service._last_pipeline_result = {
-            "status": "completed",
+            "status": COMPLETED,
             "success": overall_ok,
             "merge_mode": "daily_digest",
             "digest_success": digest_success,
@@ -490,12 +515,13 @@ def run_sync_pipeline_locked(
             "site_errors": site_errors,
             "failed_sites": list(failed_sites),
         }
-        if overall_ok:
+        if overall_ok and site_errors == 0:
             ToastNotifier.show_toast(
                 t("toast.done_title"),
                 t("toast.digest_done", n=len(digest_articles)),
             )
-        elif digest_partial:
+        elif digest_partial or overall_ok:
+            # 다이제스트 성공 + 사이트 오류: True를 반환하되 부분 완료로 안내한다.
             ToastNotifier.show_toast(
                 t("toast.partial_title"),
                 t("toast.digest_partial"),
@@ -518,7 +544,7 @@ def run_sync_pipeline_locked(
                 is_error=True,
             )
             service._last_pipeline_result = {
-                "status": "errors",
+                "status": ERRORS,
                 "success": False,
                 "site_errors": site_errors,
                 "failed_sites": list(failed_sites),
@@ -532,7 +558,7 @@ def run_sync_pipeline_locked(
                 is_error=True,
             )
             service._last_pipeline_result = {
-                "status": "empty_fetch",
+                "status": EMPTY_FETCH,
                 "success": False,
                 "empty_fetch_sites": empty_fetch_sites,
             }
@@ -542,7 +568,7 @@ def run_sync_pipeline_locked(
             t("toast.status_title"),
             t("toast.no_new"),
         )
-        service._last_pipeline_result = {"status": "no_new", "success": True}
+        service._last_pipeline_result = {"status": NO_NEW, "success": True}
         return True
 
     log(
@@ -556,7 +582,7 @@ def run_sync_pipeline_locked(
 
     overall_ok = success_count == actual_work_sites and site_errors == 0
     service._last_pipeline_result = {
-        "status": "completed",
+        "status": COMPLETED,
         "success": overall_ok,
         "merge_mode": "per_site",
         "success_count": success_count,

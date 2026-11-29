@@ -68,7 +68,9 @@ class ImageAssets:
     def embed(self, html, source):
         soup = BeautifulSoup(html, "html.parser")
         for image in soup.find_all("img"):
-            url = urljoin(source or "", image.get("src") or image.get("data-src") or "")
+            url = urljoin(
+                source or "", str(image.get("src") or image.get("data-src") or "")
+            )
             if url not in self.cache:
                 self.cache[url] = None
                 if (
@@ -85,5 +87,5 @@ class ImageAssets:
                 for attr in ("srcset", "data-src", "data-srcset", "loading"):
                     image.attrs.pop(attr, None)
             else:
-                image.replace_with(image.get("alt") or "")
+                image.replace_with(str(image.get("alt") or ""))
         return str(soup)

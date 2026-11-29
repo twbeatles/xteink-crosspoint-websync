@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import os
+import threading
 import time
 from concurrent.futures import (
     CancelledError as FuturesCancelledError,
@@ -49,11 +50,17 @@ class X3Uploader:
         self.remote_dir = normalize_upload_remote_dir(remote_dir)
         # 최근 전송 실패 사유 {ip: message} — GUI/파이프라인 로그용
         self.last_errors: dict[str, str] = {}
+        self._errors_lock = threading.Lock()
         # 협력 취소 콜백 (Translator.cancel_requested와 같은 형태).
         # 진행 중 POST를 강제 종료하지는 않으며, 재시도·대기 중 전송을 막는다.
         self.cancel_requested: Callable[[], bool] = lambda: False
         self.max_retries = self.DEFAULT_MAX_RETRIES
         self.retry_backoff = self.DEFAULT_RETRY_BACKOFF
+
+    def get_last_errors(self) -> dict[str, str]:
+        """최근 전송 실패 사유의 스레드 안전 복사본."""
+        with self._errors_lock:
+            return dict(self.last_errors)
 
     def _sanitize_filename(self, file_path: str) -> str:
         """기기 전송용 파일명 정리 — 앱에서 지정한 원본 블로그명(한글 포함)을 그대로 유지하고 파일시스템 금지 문자만 치환"""
@@ -116,6 +123,7 @@ class X3Uploader:
         *,
         max_retries: int | None = None,
         retry_backoff: float | None = None,
+        errors: dict[str, str] | None = None,
     ) -> bool:
         """지정 IP의 기기로 파일 1건 전송.
 
@@ -123,15 +131,33 @@ class X3Uploader:
         오류(4xx·파일 열기 실패 등)는 즉시 실패한다. 재시도 전 취소가
         요청되면 재시도하지 않는다. 진행 중 POST는 강제 종료하지 않는다.
         """
+        # 호출자가 errors dict를 주면(병렬 전송) 그곳에만 쓰고,
+        # 없으면(단건 전송) 기존처럼 self.last_errors에 직접 쓴다.
+        shared = errors is None
+        errs = errors if errors is not None else self.last_errors
+
+        def _err_set(key: str, msg: str) -> None:
+            if shared:
+                with self._errors_lock:
+                    self.last_errors[key] = msg
+            else:
+                errs[key] = msg
+
+        def _err_pop(key: str) -> None:
+            if shared:
+                with self._errors_lock:
+                    self.last_errors.pop(key, None)
+            else:
+                errs.pop(key, None)
         host = normalize_device_host(ip)
         if not host:
             msg = t("upload.empty_host")
-            self.last_errors[str(ip)] = msg
+            _err_set(str(ip), msg)
             print(f"❌ [{ip}] {msg}")
             return False
         if self.cancel_requested():
             msg = t("upload.cancelled")
-            self.last_errors[host] = msg
+            _err_set(host, msg)
             print(f"🚫 [{host}] {msg}")
             return False
 
@@ -153,7 +179,7 @@ class X3Uploader:
             if attempt > 0:
                 if self.cancel_requested():
                     msg = t("upload.cancelled")
-                    self.last_errors[host] = msg
+                    _err_set(host, msg)
                     print(f"🚫 [{host}] {msg}")
                     return False
                 if backoff > 0:
@@ -163,7 +189,7 @@ class X3Uploader:
                     files = {"file": (safe_filename, f, mime)}
                     response = requests.post(url, files=files, timeout=timeout)
                 if response.status_code == 200:
-                    self.last_errors.pop(host, None)
+                    _err_pop(host)
                     return True
                 body = (response.text or "").strip().replace("\n", " ")
                 if len(body) > 160:
@@ -187,7 +213,7 @@ class X3Uploader:
                         )
                     )
                     continue
-                self.last_errors[host] = msg
+                _err_set(host, msg)
                 print(t("upload.http_error", host=host, msg=msg, url=url))
                 return False
             except requests.Timeout as e:
@@ -218,10 +244,10 @@ class X3Uploader:
                 )
             except Exception as e:
                 msg = f"{type(e).__name__}: {e}"
-                self.last_errors[host] = msg
+                _err_set(host, msg)
                 print(t("upload.failed_exc", host=host, msg=msg))
                 return False
-        self.last_errors[host] = last_msg
+        _err_set(host, last_msg)
         print(t("upload.failed", host=host, msg=last_msg))
         return False
 
@@ -271,7 +297,9 @@ class X3Uploader:
         only_ips: 지정 시 해당 IP만 전송 (부분 재시도용).
         remote_dir: 기기 내 대상 폴더 (None이면 self.remote_dir).
         """
-        self.last_errors = {}
+        # 스레드 지역 진단 dict에 모아 끝에만 self.last_errors에 대입한다.
+        # 시작 시 리셋·워커 공유 쓰기를 없애 동시 호출 간 유실을 막는다.
+        merged_errors: dict[str, str] = {}
         all_devices = self._build_target_list()
         if only_ips is not None:
             allow = {
@@ -295,7 +323,7 @@ class X3Uploader:
         def _mark_cancelled(ip: str) -> None:
             msg = t("upload.cancelled")
             results[ip] = False
-            self.last_errors[ip] = msg
+            merged_errors[ip] = msg
             print(f"🚫 [{ip}] {msg}")
 
         with ThreadPoolExecutor(max_workers=min(len(all_devices), 4)) as executor:
@@ -314,6 +342,7 @@ class X3Uploader:
                         safe_filename,
                         timeout,
                         dest,
+                        errors=merged_errors,
                     )
                 ] = d
             for future in as_completed(future_to_device):
@@ -325,7 +354,7 @@ class X3Uploader:
                     _mark_cancelled(ip)
                 except Exception as e:
                     msg = f"{type(e).__name__}: {e}"
-                    self.last_errors[ip] = msg
+                    merged_errors[ip] = msg
                     print(t("upload.upload_exc", name=device.get("name", ip), error=e))
                     results[ip] = False
                 # 아직 시작하지 않은 대기 작업은 취소한다. 실행 중인
@@ -333,9 +362,11 @@ class X3Uploader:
                 if self.cancel_requested():
                     for pending in future_to_device:
                         pending.cancel()
+        with self._errors_lock:
+            self.last_errors = merged_errors
         return results
 
-    def test_connection(self, ip: str = None) -> bool:
+    def test_connection(self, ip: str | None = None) -> bool:
         """기기가 켜져 있고 지정한 IP/호스트의 웹서버에 접속 가능한지 검사"""
         target_ip = normalize_device_host(ip or self.x3_ip)
         if not target_ip:

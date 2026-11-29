@@ -25,6 +25,15 @@ from websync.epub.sanitize import sanitize_body_html
 from websync.i18n import t
 
 
+def _remove_partial_file(path: str, logger: logging.Logger) -> None:
+    """실패한 빌드의 부분 zip을 best-effort로 삭제한다."""
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        logger.warning(t("epub.partial_remove_failed", path=path))
+
+
 class EpubBuilder:
     """수집된 기사 데이터를 받아 EPUB 파일로 빌드하는 역할을 전담하는 클래스"""
 
@@ -116,7 +125,7 @@ class EpubBuilder:
                 book.add_item(cover_item)
                 book.set_cover("images/cover.jpg", cover_bytes)
 
-        spine = ["nav"]
+        spine: list = ["nav"]
         toc = []
         custom_css = self._resolve_css()
         images = ImageAssets(book, self.logger)
@@ -161,8 +170,14 @@ class EpubBuilder:
         book.spine = spine
 
         # write_epub은 내부 예외를 삼키고 False를 반환하는데 부분 zip을
-        # 남긴다. 깨진 책이 전송되지 않도록 실패를 즉시 알린다.
-        if not epub.write_epub(file_path, book):
+        # 남긴다. 깨진 책이 전송되지 않도록 부분 파일을 지우고 실패를 알린다.
+        try:
+            ok = epub.write_epub(file_path, book)
+        except BaseException:
+            _remove_partial_file(file_path, self.logger)
+            raise
+        if not ok:
+            _remove_partial_file(file_path, self.logger)
             raise RuntimeError(t("epub.write_failed", path=file_path))
         return file_path
 
@@ -278,8 +293,13 @@ class EpubBuilder:
         book.add_item(epub.EpubNav())
         book.spine = ["nav"] + chapters
 
-        # write_epub은 내부 예외를 삼키고 False를 반환하는데 부분 zip을
-        # 남긴다. 깨진 책이 전송되지 않도록 실패를 즉시 알린다.
-        if not epub.write_epub(epub_path, book):
+        # build()와 같은 원자성 보장: 실패 시 부분 파일을 지운다.
+        try:
+            ok = epub.write_epub(epub_path, book)
+        except BaseException:
+            _remove_partial_file(epub_path, self.logger)
+            raise
+        if not ok:
+            _remove_partial_file(epub_path, self.logger)
             raise RuntimeError(t("epub.write_failed", path=epub_path))
         return epub_path

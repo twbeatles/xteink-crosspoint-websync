@@ -19,6 +19,7 @@ from websync.gui.widgets import (
     setup_dialog,
 )
 from websync.i18n import t
+from websync.pipeline.statuses import CANCELLED, DB_ERROR, ERRORS, FAILED
 
 CHECKED = "☑"
 UNCHECKED = "☐"
@@ -64,13 +65,13 @@ class SyncPreviewMixin:
         self.app._log_message(t("gui.preview.log_done"))
 
         result = self.service.get_last_pipeline_result()
-        if not self._preview_data and result.get("status") == "cancelled":
+        if not self._preview_data and result.get("status") == CANCELLED:
             self.app._set_status(t("pipeline.cancelled"), "warn")
             return
         if not self._preview_data and result.get("status") in (
-            "errors",
-            "failed",
-            "db_error",
+            ERRORS,
+            FAILED,
+            DB_ERROR,
         ):
             self.app._set_status(t("gui.bottom.status_failed"), "error")
             return

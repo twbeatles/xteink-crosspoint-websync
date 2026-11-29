@@ -7,10 +7,12 @@ from http.server import ThreadingHTTPServer
 from typing import Callable, Optional
 
 from websync.servers.dashboard.handler import DashboardHandler
-from websync.servers.http_lifecycle import ExclusiveBindMixin
+from websync.servers.http_lifecycle import ExclusiveBindMixin, InflightTrackingMixin
 
 
-class DashboardHTTPServer(ExclusiveBindMixin, ThreadingHTTPServer):
+class DashboardHTTPServer(
+    ExclusiveBindMixin, InflightTrackingMixin, ThreadingHTTPServer
+):
     """핸들러에 대시보드 설정·콜백을 주입하는 HTTP 서버 (ThreadingHTTPServer — 동시 요청 처리, N6)"""
 
     daemon_threads = False
@@ -33,6 +35,7 @@ class DashboardHTTPServer(ExclusiveBindMixin, ThreadingHTTPServer):
         self.get_status_callback = get_status_callback
         self.allow_lan = allow_lan
         self.cancel_callback = cancel_callback
+        self._init_inflight_tracking()
         super().__init__(server_address, DashboardHandler)
 
     def handle_error(self, request, client_address):

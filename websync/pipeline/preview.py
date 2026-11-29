@@ -8,6 +8,13 @@ from websync.backup.service import BackupSyncError
 from websync.i18n import t
 from websync.pipeline.article_keys import article_sync_key
 from websync.pipeline.sources import source_metadata
+from websync.pipeline.statuses import (
+    BACKUP_PULL_FAILED,
+    CANCELLED,
+    COMPLETED,
+    ERRORS,
+    NO_SITES,
+)
 from websync.scrapers import ScraperFactory
 from websync.scrapers.base import is_allowed_fetch_url
 from websync.upload.uploader import X3Uploader
@@ -42,7 +49,7 @@ def preview_articles(
         pull_result = service.maybe_backup_pull(log_callback=log)
         if pull_result.get("ok") is False:
             service._last_pipeline_result = {
-                "status": "backup_pull_failed",
+                "status": BACKUP_PULL_FAILED,
                 "success": False,
                 "message": pull_result.get("message", ""),
             }
@@ -54,7 +61,7 @@ def preview_articles(
         enabled_sites = [s for s in config.get("sites", []) if s.get("enabled", True)]
         if not enabled_sites:
             log(t("pipeline.preview.no_sites"))
-            service._last_pipeline_result = {"status": "no_sites", "success": False}
+            service._last_pipeline_result = {"status": NO_SITES, "success": False}
             return []
 
         total_sites = len(enabled_sites)
@@ -151,9 +158,9 @@ def preview_articles(
 
         log(t("pipeline.preview.summary", n=len(preview_results)))
         service._last_pipeline_result = {
-            "status": "cancelled"
+            "status": CANCELLED
             if cancelled
-            else ("errors" if errors else "completed"),
+            else (ERRORS if errors else COMPLETED),
             "success": not cancelled and not errors,
             "article_count": len(preview_results),
             "site_errors": errors,

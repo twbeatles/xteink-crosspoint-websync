@@ -6,6 +6,19 @@ import tkinter as tk
 from tkinter import messagebox
 
 from websync.i18n import t
+from websync.pipeline.statuses import (
+    BACKUP_PULL_FAILED,
+    BACKUP_PUSH_FAILED,
+    CANCELLED,
+    COMPLETED,
+    DB_ERROR,
+    EMPTY_FETCH,
+    ERRORS,
+    FAILED,
+    NO_NEW,
+    NO_SITES,
+    NO_TARGETS,
+)
 
 
 class AppSyncControlMixin:
@@ -177,25 +190,25 @@ class AppSyncControlMixin:
             result = {}
         status = result.get("status") or ""
         stamp = time.strftime("%H:%M")
-        if status == "no_new":
+        if status == NO_NEW:
             return t("gui.bottom.result_no_new", time=stamp), "ok"
-        if status == "completed":
+        if status == COMPLETED:
             if result.get("success"):
                 return t("gui.bottom.result_ok", time=stamp), "ok"
             return t("gui.bottom.result_partial", time=stamp), "warn"
-        if status == "cancelled":
+        if status == CANCELLED:
             return t("gui.bottom.result_cancelled", time=stamp), "warn"
-        if status == "no_targets":
+        if status == NO_TARGETS:
             return t("gui.bottom.result_no_targets"), "error"
-        if status == "no_sites":
+        if status == NO_SITES:
             return t("gui.bottom.result_no_sites"), "warn"
         if status in (
-            "errors",
-            "empty_fetch",
-            "db_error",
-            "backup_pull_failed",
-            "backup_push_failed",
-            "failed",
+            ERRORS,
+            EMPTY_FETCH,
+            DB_ERROR,
+            BACKUP_PULL_FAILED,
+            BACKUP_PUSH_FAILED,
+            FAILED,
         ):
             return t("gui.bottom.result_error", time=stamp), "error"
         return t("gui.bottom.result_done", time=stamp), "ok"
@@ -211,12 +224,12 @@ class AppSyncControlMixin:
         except (TypeError, ValueError):
             site_errors = 0
         needs_dialog = bool(failed) or status in (
-            "errors",
-            "db_error",
-            "failed",
+            ERRORS,
+            DB_ERROR,
+            FAILED,
         )
         if not needs_dialog and not (
-            status == "completed"
+            status == COMPLETED
             and result.get("success") is False
             and site_errors > 0
         ):

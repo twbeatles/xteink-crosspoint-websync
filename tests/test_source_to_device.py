@@ -217,7 +217,15 @@ def test_real_source_error_recovers_without_resending_success(tmp_path, journey,
     install_content(origin, routes)
     routes["/feed"] = (404, {}, "feed temporarily unavailable")
     service = make_service(tmp_path, reader.host, sites_for(origin), mode)
-    assert service.run_sync_pipeline(log_callback=lambda _: None) is False
+    first_ok = service.run_sync_pipeline(log_callback=lambda _: None)
+    if mode == "daily_digest":
+        # ISSUE-003: 다이제스트가 전달됐으므로 성공. 깨진 피드는 부분 정보로만 남긴다.
+        assert first_ok is True
+        first_result = service.get_last_pipeline_result()
+        assert first_result["digest_success"] is True
+        assert first_result["failed_sites"] != []
+    else:
+        assert first_ok is False
     assert rows(tmp_path) == {(origin + "/detail", "dev_reader")}
     assert len(reader.state.uploads) == 1
     assert "CSS-DETAIL-BODY" in chapter_text(next(iter(reader.state.files.values())))

@@ -249,6 +249,45 @@ def test_googletrans_cancellation_interrupts_inflight_request():
     assert clients[0].closed
 
 
+def test_is_supported_language_accepts_common_codes():
+    t = Translator(_config())
+    for code in ("ko", "en", "ja", "zh-CN", "zh-TW", "pt-BR", "es", "fr", "de"):
+        assert t.is_supported_language(code) is True
+
+
+def test_is_supported_language_rejects_free_text():
+    t = Translator(_config())
+    for code in (
+        "",
+        "  ",
+        "english",
+        "not-a-lang!!",
+        "http://x",
+        "1234",
+        "toolongcode",
+        "korean please",
+        "auto",
+    ):
+        assert t.is_supported_language(code) is False
+
+
+def test_is_available_for_site_rejects_unknown_code_without_network():
+    t = Translator(_config(), logger=MagicMock())
+    assert t.is_available_for_site("xx!!") is False
+    with patch("urllib.request.urlopen") as mock_open:
+        assert t.is_available_for_site("korean please") is False
+    mock_open.assert_not_called()
+
+
+def test_translate_html_returns_original_for_unknown_code_without_network():
+    logger = MagicMock()
+    t = Translator(_config(), logger=logger)
+    html = "<p>hello world this is long enough</p>"
+    with patch("urllib.request.urlopen") as mock_open:
+        assert t.translate_html(html, target_lang="xx!!") == html
+    mock_open.assert_not_called()
+
+
 def test_libretranslate_stops_between_nodes_without_returning_partial_translation():
     translator = Translator(_config(), logger=MagicMock())
     cancel = threading.Event()

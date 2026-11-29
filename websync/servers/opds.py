@@ -12,10 +12,14 @@ from xml.sax.saxutils import escape
 
 from websync.epub.filenames import display_title
 from websync.i18n import t
-from websync.servers.http_lifecycle import ExclusiveBindMixin, GracefulHTTPHandler
+from websync.servers.http_lifecycle import (
+    ExclusiveBindMixin,
+    GracefulHTTPHandler,
+    InflightTrackingMixin,
+)
 
 
-class _OPDSHTTPServer(ExclusiveBindMixin, ThreadingHTTPServer):
+class _OPDSHTTPServer(ExclusiveBindMixin, InflightTrackingMixin, ThreadingHTTPServer):
     """핸들러에 OPDS 설정을 주입하는 HTTP 서버 (ThreadingHTTPServer — 동시 요청 처리, N6)."""
 
     daemon_threads = False
@@ -30,6 +34,7 @@ class _OPDSHTTPServer(ExclusiveBindMixin, ThreadingHTTPServer):
         self.output_dir = output_dir
         self.api_key = api_key or ""
         self.require_auth = require_auth
+        self._init_inflight_tracking()
         super().__init__(server_address, OPDSHandler)
 
     def handle_error(self, request, client_address):
@@ -245,11 +250,21 @@ class OPDSServer:
         self._server = None
         self._thread = None
         self._running = False
+        pending = server.pending_requests if server is not None else 0
         if server:
             server.shutdown()
             server.server_close()
         if thread and thread is not threading.current_thread():
             thread.join(timeout=2.0)
+        # 정지 시점에 남아 있던 진행 중 요청을 기록한다 (동작 변경 없음).
+        if pending:
+            print(t("opds.stop_inflight", n=pending))
+
+    @property
+    def pending_requests(self) -> int:
+        """정지 전 확인용 진행 중 요청 수 (서버 없음 → 0)."""
+        server = self._server
+        return server.pending_requests if server is not None else 0
 
     @property
     def is_running(self) -> bool:

@@ -22,5 +22,19 @@
     "reportOptionalSubscript": "none",
     "reportOptionalIterable": "none",
     "reportGeneralTypeIssues": "none",
-    "reportCallIssue": "none"
+    "reportCallIssue": "none",
+    "executionEnvironments": [
+        {
+            "root": "websync/epub",
+            "reportGeneralTypeIssues": "error",
+            "reportCallIssue": "error",
+            "reportArgumentType": "error"
+        },
+        {
+            "root": "websync/upload",
+            "reportGeneralTypeIssues": "error",
+            "reportCallIssue": "error",
+            "reportArgumentType": "error"
+        }
+    ]
 }
