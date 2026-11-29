@@ -257,3 +257,24 @@ coverage 실행 시 COVERAGE_FILE을 임시 경로로 지정한다. 사용자 co
 - `git diff --check` 오류 없음. `basedpyright websync/` 0 errors. 변경 전부터 있던 `sync_pipeline.py`·`selected_sync.py`의 `upload_results` 재선언(`reportRedeclaration`)은 두 번째 타입 주석을 빼 재할당으로 바꿔 해소했다(동작 변화 없음).
 - v1.4.0 소스로 `python scripts/verify_isolated_build.py` **exit 0** (`Isolated frozen build and --smoke passed`, PyInstaller 6.22.3) — 새 hiddenimports 포함, 임시 폴더에서 빌드·실행했으며 사용자 dist·데이터는 쓰지 않았다.
 - 실행하지 않은 것: 실기기 다운로드, native 스케줄러(schtasks/launchd/crontab) 실제 등록, macOS·Linux 환경.
+
+## 2026-11-29 후속 구현
+
+[PROJECT_AUDIT.md](../PROJECT_AUDIT.md) 2026-11-29 감사의 ISSUE-001/002/003과 Phase 2/3을 v1.4.3에 반영했다.
+
+### 감사 권고 대조표
+
+| 권고 | 상태 | 변경 | 회귀 테스트 |
+|---|---|---|---|
+| ISSUE-001: 빌드 실패 시 부분 zip 잔존 + OPDS 노출 | 수정 | `EpubBuilder.build`·`build_digest`가 실패 시 부분 파일을 best-effort로 삭제 후 예외 전파. 파일명 형식 불변 | `test_epub_build_atomicity.py` 3건(수정 전 2건 실패로 결함 확인) |
+| ISSUE-002: 종료·취소 시 공유폴더 push 생략 → 다중 PC 중복 | 수정 | 기록(marked)>0 상태에서 예외 탈출 시 `maybe_backup_push` best-effort 1회 후 원 예외 재발생. 정상 경로는 `_push_after_full_sync` 헬퍼로 선택 동기화와 대칭화, `cancelled` 상태 보존 | `test_pipeline_cancel_push.py` 3건(수정 전 2건 실패로 결함 확인) |
+| ISSUE-003: digest 모드 거짓 실패 보고 | 수정 | `overall_ok = digest_success`로 분리, 사이트 오류는 `failed_sites`·partial 토스트로 보존. per_site 불변. 기존 계약 테스트의 daily_digest 기대값을 신 계약으로 갱신 | `test_digest_verdict.py` 2건 + `test_source_to_device.py` 갱신 |
+| Phase 2: 업로더 오류 병합·서버 정지·번역 검증·문서 | 수정 | 스레드별 오류 지역 병합, 서버 인플라이트 추적 로그, 미지원 `translate_to` 사이트 단위 스킵, DEVELOPER/AGENTS/CLAUDE 1줄 보강 | `test_uploader.py` 3건, `test_translator.py` 4건 추가(수정 전 실패 확인) |
+| Phase 3: 상태 상수·진단 접근자·pyright | 수정 | `pipeline/statuses.py` 신설, 스레드 안전 접근자, pyright `reportArgumentType`를 `epub`·`upload` 스코프에 추가해 0 errors. repo 전체 확대는 94건으로 폭발해 보류 | `test_pipeline_statuses.py` 5건 |
+| 감사서 한글 로그 리터럴 1건 | 수정 | `epub.partial_remove_failed` 카탈로그 키(ko/en) 신설, `test_i18n_no_hangul_literals` 통과 | `test_i18n_no_hangul_literals.py` |
+
+### 실제 검증 근거
+
+- 로컬 영향 영역: 위 회귀 테스트 + 기존 관련 테스트(`test_service`, `test_selected_sync`, `test_pipeline_digest`, `test_job_lifecycle`, `test_dashboard_request_contract` 등) 전부 passed, `ruff check` clean, 스코프 pyright 0 errors.
+- Release 실패(2026-11-29): `test_documentation_encoding.py::test_audit_completion_record_is_filled_and_readable` 1건 — 새 감사서가 `> 후속 개선:` 날짜 줄 계약을 빠뜨린 것이 원인. 본 문서에 2026-11-29 절을 추가하고 감사서에 날짜 줄을 복원해 해소. 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
+- 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록.

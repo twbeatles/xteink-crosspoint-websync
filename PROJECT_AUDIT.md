@@ -233,6 +233,8 @@ CodeGraph 결과는 정적 호출 그래프이며, Tk 콜백·스레드 경계·
 
 ## 10. Follow-up (v1.4.3, 2026-11-29)
 
+> 후속 개선: 2026-11-29 감사 지적 전체 수정 + v1.4.3 릴리즈. 항목별 대조표와 검증 근거는 (docs/AUDIT_IMPLEMENTATION.md)에 기록한다.
+
 위 3건을 포함한 감사 제안 전체를 같은 작업트리에서 수정 완료했다. 커밋 없이 두지 않고 v1.4.3으로 릴리즈한다.
 
 - ISSUE-001: `EpubBuilder.build`/`build_digest` 실패 원자성 + `tests/test_epub_build_atomicity.py`.
