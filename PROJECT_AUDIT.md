@@ -1,277 +1,243 @@
 # Project Audit
 
-> 후속 개선: 2026-11-21 감사에서 ISSUE-001~006 및 안정성 보완점을 도출했다. 이전 감사(2026-11-05) 기록은 [구현 기록](docs/AUDIT_IMPLEMENTATION.md)에 남아 있다.
->
-> 감사일: 2026-11-21 (Asia/Seoul) · 기준: `main`, `faf9f26` (clean, `git status` 무변경)
->
-> 기능 구현·런타임 안정성 관점의 one-shot 감사. 애플리케이션·테스트·설정 코드는 수정하지 않았으며 이 보고서만 작성한다. 기존 `PROJECT_AUDIT.md`(2026-11-05 기록)는 이번 감사로 대체된다. 이전 감사·구현 대조는 [구현 기록](docs/AUDIT_IMPLEMENTATION.md)에 남아 있다.
+> 종류: 기능 구현·런타임 안정성 중심 One-Shot 감사 (코드 수정 없음)
+> 감사일: 2026-11-29 · 감사 범위: `x3_websync.py` 진입점부터 스크래핑 → EPUB → 업로드 → 이력/공유폴더 → 서버/스케줄러/업데이터 전 흐름
+> 방법: CodeGraph 호출관계 분석 + 파일 직접 열람 + 기존 테스트 실행(`--smoke` 포함)
+> 기존 `PROJECT_AUDIT.md`(2026-10/11 누적 감사 기록)는 이번 감사로 대체된다. 과거 감사에서 지적된 항목의 수정 여부(락, CAS, OPDS normcase, 백업 tombstone 등)는 본문에서 재확인한다.
 
 ## 1. Executive Summary
 
-**전체 상태: Acceptable. 전체 위험도: Low-Medium.**
+전체적으로 프로젝트는 안정화 단계에 있다. 과거 감사(2026-10-13 ~ 2026-11-05)에서 지적된 고위험 영역 — 파이프라인 락, config CAS revision, 공유폴더 tombstone 병합, OPDS 경로 탈출, 스케줄러 오작동 방지, 업데이트 원자 교체 — 은 이번 감사에서 코드로 재확인되었고 대부분 방어 로직이 실제로 동작한다. 실행한 기존 테스트 162건(`test_db`·`test_config_manager`·`test_backup_service`·`test_epub_filenames`·`test_epub_sanitize`·`test_scheduler`·`test_device_client` 95건 + `test_uploader`·`test_pipeline_failure_recovery`·`test_multi_pc_history`·`test_dashboard_request_contract`·`test_update_installer`·`test_update_swap_regression` 67건, 전부 통과)과 `--smoke`(성공)도 이를 뒷받침한다.
 
-핵심 흐름(수집 → 기기별 중복 제거 → EPUB 빌드 → Wi-Fi 전송 → 성공분만 이력 기록 → 공유 폴더 push)은 견고하다. 설정 revision CAS·원자 저장·`.bak`·rejected 보존, DB 복합 PK·트랜잭션, 스레드+프로세스 파이프라인 락, 배치 경계 취소, 종료 drain, Windows 스케줄러 261자 방어·OEM 디코딩, crontab 읽기 실패 시 비파괴, macOS unload 검증, OPDS·대시보드 인증·경로 차단, 업데이터 move-swap·smoke·rollback도 코드로 확인했다.
+데이터 파괴(Critical)에 해당하는 확정 문제는 발견하지 못했다. SQLite 이력은 PK `(url, device_ip)` + 트랜잭션 + WAL + 스레드 락으로 보호되고, config는 원자적 교체 + CAS revision + 구조 검증으로 보호되며, 공유폴더 쓰기는 읽기-검증-후-쓰기 순서와 tombstone으로 보호된다.
 
-반증(상위 caller 검증·예외 처리·락·제약·도달 가능성·dead code 여부)을 거친 뒤 남긴 문제는 아래 6건이다. **Confirmed High/Critical 데이터 파괴 결함은 확인하지 못했다.**
+가장 중요한 문제 3개 (모두 Confirmed, 모두 Medium):
 
-| # | 이슈 | 심각도 / 신뢰도 | 한 줄 영향 |
-|---|---|---|---|
-| ISSUE-001 | 업로드 단일 시도·재시도 없음 + 전송 중 취소 불가 | Medium / Confirmed | 일시적 네트워크 흔들림에 부분 실패, 대용량 전송 중 취소가 다음 배치까지 지연 |
-| ISSUE-002 | `local_import` 폴백 저장의 무조건 덮어쓰기 | Medium / Confirmed(코드 사실)·발동은 Likely | 동시 쓰기 경합 시 최신 설정이 옛 스냅샷으로 회귀 가능 |
-| ISSUE-003 | 공유 JSON 고정 `.tmp` 충돌 | Medium / Confirmed(코드 사실)·발동은 Likely-low | 다중 프로세스 동시 쓰기 시 tmp 경합 가능 (폴더 락이 1차 방어) |
-| ISSUE-004 | NaverCafe 본문 중첩 `<body>`로 잘못된 XHTML | Medium / Confirmed | 특정 카페 글에서 챕터 XHTML 무결성 훼손, 리더별 본문 누락 가능 |
-| ISSUE-005 | 요약 단계 취소 미배선 (번역만 배선) | Medium / Confirmed | AI 요약 HTTP(20~30s) 중 취소가 기사 경계까지 지연 |
-| ISSUE-006 | 응답 유실 시 재전송 (receipt 없음, 설계상 한계) | Medium / Likely(근거 강함) | 기기 저장 후 응답 유실 시 다음 실행에 중복 전송 가능 |
+1. **[ISSUE-001] EPUB 빌드 실패 시 부분 zip 잔존 + OPDS가 그대로 서빙** — `EpubBuilder.build`는 `write_epub` 실패를 예외로 알리지만 깨진 파일을 지우지 않고, 같은 기사 집합 재빌드는 같은 파일명을 쓰려다 `time_suffix` 신파일로 빠져나가 깨진 파일이 `output/`에 남는다. OPDS는 `output/`의 `*.epub`을 그대로 목록화하므로 깨진 책이 기기에 노출된다.
+2. **[ISSUE-002] 종료/취소 drain(기본 5초)이 인플라이트 I/O 타임아웃보다 짧아 백업 push가 생략될 수 있음** — 진행 중 POST는 강제 종료하지 않는 설계와 합치면, GUI 종료 시 "전송 성공·이력 기록 완료·공유폴더 push 생략" 상태가 생기고 다른 PC가 같은 기사를 재전송(중복 전송)한다. 데이터 손실은 아니지만 다중 PC 시나리오의 핵심 보장(약속)과 직접 충돌한다.
+3. **[ISSUE-003] daily_digest 모드에서 부분 성공 후에도 실패로 보고·exit 1** — 다이제스트가 실제로 기기에 전달되고 이력까지 기록됐는데도 다른 사이트의 스크래핑 오류 1건이 있으면 전체 `success=False` + 실패 토스트 + CLI exit 1이 된다. 스케줄러 재실행 신호를 오작동시키고 사용자에게 거짓 실패를 보여준다.
 
-**데이터 손상/유실 가능성:** DB·설정·공유 JSON의 광범위한 손상 경로는 확인하지 못했다. `publish_local_download` 배타 게시, DB PK·트랜잭션, 설정 원자 저장·`.bak`·`.corrupt` 격리는 확인했다. 남은 쓰기 경합(ISSUE-002/003)은 좁은 경쟁창이며, ISSUE-006은 중복 전송(가용성)이지 기존 데이터 파괴가 아니다.
+데이터 손상/유실 가능성: 직접적인 유실 경로는 확인되지 않았다. 현실적인 최악은 "중복 전송"(ISSUE-002)과 "깨진 EPUB 노출"(ISSUE-001)이다. 응답 유실 시 원격 전송 확정(receipt) 문제는 과거 감사 결론대로 여전히 설계 검토 범위이며 구현하지 않은 것이 맞다(섹션 5).
 
-**가장 먼저 수정해야 할 영역:** (1) 업로드 재시도·취소 전파(ISSUE-001, 체감 실패율과 직접 연결), (2) `local_import` 폴백 CAS 준수(ISSUE-002, 설정 회귀 방지), (3) NaverCafe `<body>` 정규화(ISSUE-004, EPUB 무결성).
+가장 먼저 수정해야 할 영역: `websync/epub/builder.py`의 실패 원자성(ISSUE-001) → `websync/pipeline/service.py` 종료 drain(ISSUE-002) → 다이제스트 결과 판정(ISSUE-003) 순이다.
 
 ## 2. Project Understanding
 
-### 목적
+### 프로젝트 목적
 
-CrossPoint 펌웨어 기반 Xteink X3/X4용 데스크톱 콘텐츠 파이프라인이다. RSS/Atom·CSS 선택자·Velog·Naver 블로그/카페·Tistory·Brunch·Newneek·YouTube 자막·Substack·뉴스레터를 수집해 e-ink 최적화 EPUB으로 빌드하고 Wi-Fi로 전송한다. SQLite 기기별 이력으로 증분 동기화하고, Calibre 서재·로컬 파일·기기 파일 관리·Watch·예약 실행·OPDS·웹 대시보드·Ed25519 서명 업데이트를 제공한다.
+Xteink X3/X4(CrossPoint 펌웨어) e-ink 리더기용 뉴스·콘텐츠 수집 → EPUB 빌드 → 무선 전송 자동화 데스크톱 앱. SQLite로 기기별 전송 이력을 추적해 증분 동기화하고, Calibre 서재·기기 파일 관리·OPDS/대시보드 서버·공유폴더 다중 PC 동기화를 제공한다.
 
 ### 주요 entrypoint
 
-`x3_websync.py:main` → 분기: `--smoke`(모듈·카탈로그 검증) / `--apply-update`(헬퍼) / `--recover-config`(검증 후 복원, 전송 없음) / `--sync`(백그라운드 파이프라인) / GUI(`SyncAppGui`). GUI만 instance lock을 사용하고, CLI/GUI 직렬화는 `SyncService`의 스레드+프로세스 파이프라인 락에 위임한다.
+- `x3_websync.py::main` — `--sync`(헤드리스 파이프라인) / `--smoke` / `--apply-update`(헬퍼) / `--check-update` / `--recover-config` / GUI 분기. GUI는 named mutex + 파일 락 단일 인스턴스, `--sync`는 파이프라인 프로세스 파일 락으로 직렬화.
 
 ### 핵심 모듈
 
-- `websync/pipeline/service.py`: 작업 수락·취소 이벤트·스레드/프로세스 락·마지막 결과·backup 훅. 기사 흐름은 `sync_pipeline.py`(전체), `selected_sync.py`(선택), `preview.py`(미리보기), `epub_only.py`(EPUB 전용)에 분리.
-- `websync/config/manager.py` + `validator.py`: `config.json`, 구조 검증·결손 키 보강, 프로세스 파일 락, RMW·revision CAS(`save_config(expected_revision)`/`update_config`), pid·thread·uuid tmp→fsync→replace, `.bak`, 복구 시 `.rejected.<uuid>.json` 보존.
-- `websync/db/history.py`: `sync_history.db`, `(url, device_ip)` 복합 PK, 기기별 이력·`deleted_posts` tombstone, `_connect` commit/rollback/close + `timeout=10.0`, WAL 시도 후 폴백.
-- `websync/upload/uploader.py` + `device_ids.py`: 안정 기기 ID·alias 조회, 배치 전송(`ThreadPoolExecutor`, 최대 4), `only_ips` 부분 재시도, 결과 키는 IP/호스트.
-- `websync/backup/service.py` + `atomic_io.py` + `format.py` + `local_import.py`: 공유 `sites.json`·`synced_posts.json`·replica 병합, 폴더 락(비차단·busy 스킵), pull 실패 시 전송 중단·push 스킵.
-- `websync/epub/builder.py` + `sanitize.py` + `filenames.py` + `images.py`: 기사 집합 hash 파일명, 본문 정화·이미지 내장(PNG/JPEG/GIF, 4MB/장·24MB/권·32장·30s 예산).
-- `websync/watch/retry.py` + `watch/calibre.py`: 단일 워커·경로별 due·지수 backoff(2.0, 최대 300s), fingerprint·안정성 재확인, durable 저장 후 완료 제거.
-- `websync/scheduler/manager.py`: schtasks/launchd/crontab, `WINDOWS_TR_MAX_LENGTH=261` 사전 거부, OEM 코드페이지 디코딩, cron 실패 읽기 시 비파괴.
-- `websync/servers/opds.py` + `servers/dashboard/`: 토큰 인증·HMAC 세션 쿠키·POST 64KB 제한·경로 차단(basename+realpath+normcase).
-- `websync/integrations/notifier.py`·`calibre.py`: 플랫폼별 토스트·`calibredb` argv 실행(로컬 설정 신뢰 경계).
+| 모듈 | 역할 |
+|------|------|
+| `websync/pipeline/service.py` (SyncService) | 락·설정·백업 훅·위임 파사드 |
+| `websync/pipeline/sync_pipeline.py` | 사이트 루프 본체 (스크랩→필터→번역/요약→빌드→업로드→이력) |
+| `websync/pipeline/selected_sync.py`·`preview.py`·`epub_only.py` | 선택 동기화·미리보기·전송 없는 EPUB 생성 |
+| `websync/scrapers/` (13종 + factory) | 수집. `base.fetch_url`이 https 강제·리다이렉트 SSRF 가드·16MB 상한·재시도 제공 |
+| `websync/epub/builder.py` + `filenames.py`·`sanitize.py`·`css.py`·`cover.py` | 빌드 파사드. 파일명 정본은 `filenames.py` |
+| `websync/upload/uploader.py`·`device_client.py`·`local_path.py` | 업로드(재시도)·기기 REST·다운로드 원자 게시 |
+| `websync/db/history.py` | SQLite 기기별 이력 PK `(url, device_ip)` + `deleted_posts` tombstone |
+| `websync/config/manager.py` + `validator.py` | config CRUD, 원자 저장, `_config_revision` CAS, 구조 검증 |
+| `websync/backup/service.py` | 공유폴더(sites/history) pull/push, tombstone·replica 병합 |
+| `websync/scheduler/manager.py` | schtasks/launchd/crontab |
+| `websync/servers/dashboard/`·`servers/opds.py` | 대시보드(토큰+세션)·OPDS 카탈로그 |
+| `websync/core/update/` | Ed25519 서명 릴리즈 검증·스테이징·원자 교체·rollback |
+| `websync/watch/` | Calibre 폴더 감시 + durable 재시도 큐 |
+| `websync/gui/` | CustomTkinter 5탭 + 하단 바, 워커 스레드 + `root.after` 콜백 |
 
 ### 데이터 저장 방식
 
-`config.json`(revision CAS·원자 저장·`.bak`·`.corrupt`/`.rejected` 격리), `sync_history.db`(복합 PK·삭제 tombstone·LWW 병합), 공유 폴더 JSON(검증-선행-쓰기·tombstone LWW), `output/` EPUB, `logs/` 날짜별 로그.
+- `config.json` — 설정 정본 (원자 교체 + `.bak`, revision CAS)
+- `sync_history.db` — 로컬 전송 이력 캐시 (WAL, `timeout=10.0`, 클래스 공용 스레드 락). 클라우드에 직접 두지 않는다
+- 공유폴더 `sites.json`·`synced_posts.json` — 다중 PC 정본 (tombstone 포함)
+- `output/` — 생성 EPUB, `logs/` — 일별 로그
 
 ### 외부 의존성
 
-필수: `requests`, `beautifulsoup4`/`lxml`, `ebooklib`, `customtkinter`, `cryptography`, 표준 `tkinter`/`sqlite3`. 선택: `Pillow`, `googletrans>=4.0.2,<5`, `youtube-transcript-api`, `watchdog`, Calibre CLI. OS 스케줄 도구·CrossPoint HTTP API·Ollama/OpenAI·LibreTranslate에도 의존한다.
+필수: `requests`·`beautifulsoup4`·`lxml`·`ebooklib`·`customtkinter`·`cryptography`. 선택(`requirements-optional.txt`): Pillow(표지)·`googletrans`(번역)·`youtube-transcript-api`·`watchdog`. 경량 EXE는 선택 의존성을 제외한다(`x3_websync.spec` excludes 확인).
 
 ### 핵심 실행 흐름
 
-`Entry(x3_websync.py) → Handler(SyncService 락 수락) → Core(backup pull → Scraper → needs_sync/pending → 번역/요약 → 기기별 배치 EPUB) → DB/File/API(mark_synced_many / output/*.epub / http://{ip}/upload) → Result(bool·상태·토스트·backup push)`.
+`Entry Point → Handler → Core Logic → DB/File/API → Result`
+
+```
+x3_websync.py --sync / GUI 동기화 버튼
+  → SyncService.run_sync_pipeline() [threading.Lock + ProcessFileLock 비차단 획득]
+    → maybe_backup_pull() [실패 시 status=backup_pull_failed 즉시 종료, 전송 전]
+    → _run_sync_pipeline_locked()
+        config deepcopy 스냅샷 → 사이트별:
+          ScraperFactory.get_scraper(type).fetch_articles(site)
+          → article_sync_key 정규화 → db.needs_sync(url, keys, key_aliases)
+          → (번역/요약, 취소점 포함) → EpubBuilder.build()
+          → uploader.upload_to_targets(only_ips=pending)  # 미전송 기기만
+          → db.mark_synced_many(성공분만)
+    → maybe_backup_push() [실패 시 status=backup_push_failed, success=False]
+```
+
+업데이트 흐름: `UpdateService.check_for_update → download_and_stage(sha256 검증) → launch_update(헬퍼) → _on_close drain → apply_staged_update(이동식 교체→--smoke→실패 시 rollback)`.
 
 ## 3. Audit Coverage & Limitations
 
-### 실제 확인한 주요 모듈 (직접 열람)
+### 실제 확인한 주요 모듈
 
-- 진입·락·취소: `x3_websync.py`, `websync/pipeline/service.py`(`_try_acquire`/`_release`/`run_sync_pipeline`/`_run_pipeline_body`), `websync/pipeline/sync_pipeline.py`(1~170행대 취소·레거시 이관·배치 경계), `websync/core/process_lock.py`·`instance_lock.py` 개념 대조.
-- 설정·DB·백업: `websync/config/manager.py`(404~480행 CAS·원자 저장), `websync/db/history.py`(42~116행 connect·WAL·마이그레이션, 239~361행 mark·get_history), `websync/backup/atomic_io.py`(15~33행 고정 tmp), `websync/backup/local_import.py`(145~174행 폴백 저장).
-- 전송·EPUB: `websync/upload/uploader.py`(42~140행 파일명·timeout·단일 POST, 175~226행 병렬 전송), `websync/epub/builder.py`(124~155행·234~266행 chapter 조립), `websync/epub/sanitize.py`(29~58행), `websync/pipeline/summarizer.py`(40~57행 escape·fail-open), `websync/pipeline/translator.py`(15~34행 예산·취소).
-- 스크래퍼: `websync/scrapers/naver_cafe.py`(150~206행 API·폴백·`str(container)` 반환).
-- 서버·스케줄러·알림: `websync/servers/dashboard/handler.py`(26~28행·83~249행 라우팅), `websync/scheduler/manager.py`(40·113·212·322·352행대), `websync/integrations/notifier.py`(46~57행 macOS).
-- 문서·설정: `README.md`, `CLAUDE.md`·`AGENTS.md` 본문 대조, `pyrightconfig.json`(전면 `none`), `pytest.ini`, `websync/__init__.py` 버전.
+진입점·파이프라인·이력 DB·config·백업·업로더·기기 클라이언트·EPUB 빌더/파일명/정화·스크래퍼 베이스·스케줄러·업데이터(installer/service)·대시보드 핸들러/서버/세션·OPDS·호스트/원격경로 정규화·번역기·프로세스/인스턴스 락·Calibre·watch 재시도·소스 식별·빌드 스펙·CI 워크플로를 직접 열람했다.
 
-### CodeGraph 분석 호출 관계
+### CodeGraph로 분석한 호출 관계
 
-- CodeGraph MCP `codegraph_explore`를 본 세션에서 직접 1회 사용했다. 쿼리: `run_sync_pipeline SyncService upload_to_targets mark_synced pipeline locks cancellation`.
-- 확인된 blast radius: `mark_synced` 28 caller·DB 테스트군, `SyncService` 55 caller(GUI·portable wizard·파이프라인), `run_sync_pipeline_locked` 2 caller(service 경유), `upload_to_targets` 10 caller(파이프라인·Calibre 탭·Watch), `run_sync_pipeline` 37 caller(`x3_websync.py`·GUI sync_control).
-- 워크플로 백그라운드 자식들의 구조 탐색 결과(락·CAS·트랜잭션·서버·업데이터)는 위 직접 열람으로 교차 검증한 것만 최종 근거로 사용했다. 자식 주장 중 `summary_html` 미정화·`device_client` finally 등은 직접 열람으로 반증/완화했다.
+`mcp__codegraph.codegraph_explore` 5회 (`.codegraph/` 인덱스 존재 확인 후 사용):
 
-### 실행한 테스트 (본 세션 직접 실행)
+1. `SyncService run_sync_pipeline upload_to_targets needs_sync mark_synced entry point flow` — 파이프라인 파사드·업로드·이력 블라스트 래디우스(28~55 callers) 확인
+2. `ConfigManager load_config save_config restore_config validation revision CAS backup push pull` — 설정 CAS·백업 pull/push 호출 경로 확인
+3. `X3Uploader _sanitize_filename _calc_timeout _upload_to_ip X3DeviceClient download rename move delete local_path publish_local_download` — 업로드 재시도·다운로드 원자 게시 확인
+4. `run_sync_pipeline_locked selected_sync preview epub_only article_keys backup _pull_unlocked _push_unlocked` — per_site/digest 분기·선택 동기화 push 계약 확인
+5. `SchedulerManager schtasks launchctl crontab UpdateService apply_staged_update installer dashboard handler auth token OPDS server` + `EpubBuilder build batch_digest epub_basename sanitize fetch_url is_allowed_fetch_url CalibreWrapper calibredb notifier ToastNotifier` + `dashboard handler do_GET do_POST auth token DashboardHTTPServer process_lock ProcessFileLock instance_lock watch retry pending_jobs calibre` — 스케줄러·업데이터·서버 인증·락·감시 호출 관계 확인
 
-- `python -m pytest tests/test_uploader.py tests/test_epub_filenames.py tests/test_epub_sanitize.py -q` → **24 passed**.
-- `python -m pytest tests/test_config_validator.py tests/test_db.py tests/test_backup_atomic_io.py -q` → **36 passed**.
-- 합계 **60 passed**. 전체 스위트·frozen 빌드·실기기는 실행하지 않았다.
+### 실행한 테스트
+
+- `pytest --collect-only -q`: 823건 수집 확인
+- `test_db·test_config_manager·test_backup_service·test_epub_filenames·test_epub_sanitize·test_scheduler·test_device_client`: 95건 통과
+- `test_uploader·test_pipeline_failure_recovery·test_multi_pc_history·test_dashboard_request_contract·test_update_installer·test_update_swap_regression`: 67건 통과
+- `python x3_websync.py --smoke`: `Xteink X3 WebSync v1.4.2 smoke check OK`
+- (참고: PowerShell 래퍼가 pytest의 stderr 경고(`pytest-asyncio` deprecation)를 NativeCommandError로 감싸 exit 1을 보고했으나, 테스트 결과 자체는 전원 통과다.)
 
 ### 확인하지 못한 환경/외부 서비스
 
-실 X3/X4 기기(한글 표시·원격 덮어쓰기 의미·응답/영속 일치), 실 macOS launchd·Linux cron 데몬 E2E, 실 클라우드 폴더 동기화 지연, 라이브 피드·AI/번역·YouTube·Calibre 실서비스, 원격 CI 매트릭스·서명키·신규 frozen 빌드, GUI 직접 조작. `replicas.py` 내부 LWW·`selector_assistant` 분석·점수 모듈·번역 30초 예산의 코드 직접 열람도 범위 밖으로 남겼다.
+실기기(CrossPoint HTTP API) 전송·수신, 실제 RSS/블로그 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1` 미실행), Windows `schtasks`·macOS `launchctl` 실등록(리눅스 감사 환경), PyInstaller frozen EXE 빌드·실행, 네이버/유튜브 등 외부 API 장애 양상을 재현하지 않았다.
 
-### 분석 한계
+### CodeGraph·분석상의 한계
 
-- CodeGraph 1회 + grep·직접 열람 중심이므로 전수 호출 그래프가 아니다.
-- 동시성·타이밍 이슈는 코드·락·테스트로 추론했으며 실환경 재현은 하지 않았다.
-- `Likely`는 코드 근거가 강하나 런타임 재현까지 못한 항목에만 부여했고, `Speculative`는 High-Risk에 넣지 않았다.
-- 기존 `docs/AUDIT_IMPLEMENTATION.md`의 "전체 700+ passed·basedpyright clean"은 기록 인용이며 본 세션 실행 결과로 주장하지 않는다.
+CodeGraph 결과는 정적 호출 그래프이며, Tk 콜백·스레드 경계·런타임 config 값에 따른 분기는 과소표시될 수 있다. 동시성 판단은 코드 검사 + 기존 동시성 테스트(`test_backup_interleavings`·`test_pipeline_multiprocess_lock` 등 수집 확인, 미실행) + 타임아웃 수치 대조에 근거하며, 레이스 재현 실행은 하지 않았다. 아래 이슈는 모두 반증(상위 caller 검증·락·트랜잭션·도달 가능성)을 시도한 뒤 남긴 것이다. 반증되어 기각한 후보:
+
+- 대시보드 `/api/sync` 블로킹 우려 → 기각. `settings_tab/servers.py:78`이 `begin_sync_pipeline_async`(락 선점 후 즉시 반환)를 콜백으로 넘기고, 핸들러도 기동 전후 2회 busy 검사를 한다.
+- OPDS 경로 탈출(`../../`) → 기각. `_serve_file`이 `realpath`+`normcase`+prefix 비교 후 서빙한다.
+- 스크래퍼 SSRF(공개 URL→사설망 리다이렉트) → 기각. `fetch_url`이 리다이렉트 체인을 따라가며 사설/로컬ileURL을 차단한다(명시적 사설 URL은 사용자 확인 전제 허용).
+- 크론탭 읽기 실패 시 사용자 크론 삭제 → 기각. `_read_crontab`이 실패를 `None`으로 구분하고 `_register_linux`가 `None`이면 쓰지 않는다.
+- 업데이트 중간 실패로 실행 불능 → 기각. `apply_staged_update`가 이동식 교체 + `--smoke` + 백업 rollback을 수행하고, 중단된 교체도 백업에서 복구한다.
 
 ## 4. High-Risk Issues
 
-### [ISSUE-001] 업로드 단일 시도·재시도 없음 + 전송 중 취소 불가
+### [ISSUE-001] EPUB 빌드 실패 시 부분 파일이 output에 남고 OPDS가 그대로 서빙한다
 
-- **위치:** `websync/upload/uploader.py:80-140, 175-226`(`_calc_timeout`·`_upload_to_ip`·`upload_to_targets`), `websync/pipeline/sync_pipeline.py:134-140, 240-259` 배치 경계 취소
+- **위치:** [builder.py](websync/epub/builder.py) `EpubBuilder.build` (실패 주석 포함), 서빙 측 [opds.py](websync/servers/opds.py) `OPDSHandler._serve_file`·`_serve_catalog`
 - **우선순위:** Medium
 - **신뢰도:** Confirmed
-- **문제:** `_upload_to_ip`는 `requests.post(..., timeout=25+5s/MB)` 단일 블로킹 호출이며 cancel 파라미터·취소 체크·재시도 루프가 없다. `Timeout`·예외는 `False`+`last_errors` 기록 후 반환하고 호출당 POST 1회로 끝난다. `upload_to_targets`는 `ThreadPoolExecutor`+`as_completed` 블로킹 대기이며 취소 전달이 없다. 파이프라인 취소 검사는 사이트·배치 경계에서만 수행되므로 진행 중 POST는 timeout까지 대기한다.
-- **발생 조건:** 일시적 Wi-Fi 흔들림·기기 절전·대용량 EPUB(수십 MB) 전송 중 사용자가 취소를 누른 경우.
-- **영향:** 일시 오류가 곧바로 부분 실패가 되어 다음 실행까지 미뤄진다. 취소 체감이 나쁘다(대용량 1건이면 수십 초~수 분 대기). 데이터 파괴는 아니다. 성공 IP만 `mark_synced_many`하므로 중복 기록은 없다.
-- **근거:** `uploader.py:113-140` 직접 열람(단일 POST·재시도 없음), `uploader.py:204-226` 직접 열람(병렬 제출 후 결과 수집만), `sync_pipeline.py:134-140` 직접 열람(배치 경계 취소). 본 세션 실행 `test_uploader.py` 24 passed 중 재시도 계약이 없음을 확인.
-- **반증 확인:** 부분 성공만 이력 기록·`only_ips` 부분 재시도·`mark` 전 `is_synced` 재확인은 확인했다. 그러나 이들은 실패 후 복구가 아니라 다음 실행으로 미루는 구조라 단일 시도 문제를 해소하지 못한다. 스레드·프로세스 락·`shutdown_pipeline` 협력 취소는 전송 스레드 자체를 강제 중단하지 못한다.
-- **호출/영향 범위:** CodeGraph 기준 `upload_to_targets` 10 caller(전체·선택 파이프라인·Calibre 탭·Watch), `run_sync_pipeline` 37 caller. 영향 모듈: 전체·선택·합본 파이프라인, Calibre 직접 전송, Watch 업로드.
-- **권장 수정 방향:** 일시 오류(Timeout·ConnectionError·5xx)에 한해 1~2회 제한 재시도 + 지수 백오프를 `uploader` 내부에 추가한다. 취소는 `threading.Event`를 `upload_to_targets`까지 전파하되 진행 중 POST 강제 종료는 하지 않고 다음 IP·다음 배치에서 중단하는 협력 취소를 문서화한다. 타임아웃 상한도 함께 명시한다.
-- **필요한 회귀 테스트:** 일시적 `ConnectionError` 1회 주입 후 동일 파일 전송 → 2번째 시도에서 성공하고 이력 1건. 대용량 흉내(작은 timeout 주입) 전송 중 취소 → 다음 배치 경계에서 `cancelled`로 끝나고 진행 중 스레드는 timeout 내 정리.
+- **문제:** `epub.write_epub`이 내부 예외를 삼키고 `False`를 반환하면 코드가 `RuntimeError`를 던지지만, 그 시점에 이미 기록된 부분 zip을 삭제하지 않는다(코드 주석이 "부분 zip을 남긴다"고 명시). 같은 기사 집합을 재빌드하면 파일명이 결정적이므로(`filenames.batch_digest`) 같은 경로에 쓰려다 `os.path.exists` 분기로 시각 suffix 신파일이 만들어지고, 깨진旧 파일은 `output/`에 영구 잔존한다. OPDS 카탈로그는 `output/`의 `*.epub`을 선별 없이 노출하므로 깨진 책이 기기 다운로드 목록에 뜬다.
+- **발생 조건:** 디스크 여유 부족·권한 오류·ebooklib 내부 오류 등 `write_epub` 실패 전반. 재현 난이도는 낮다(쓰기 실패 주입).
+- **영향:** 깨진 EPUB이 정상 목록에 섞여 기기에서 열기 실패. 동일 집합 재동기화 때마다 잔해 파일이 1개씩 증가해 `output/` 팽창.
+- **근거:** `build()` 163~167행의 실패 처리에는 `os.remove`가 없고, 96~100행의 존재 분기는 "같은 집합 재빌드"를 신파일로 우회한다. `_serve_catalog`는 파일 유효성 검사를 하지 않는다.
+- **반증 확인:** "호출자가 정리하겠지"를 의심했으나, `sync_pipeline.py`의 per_site/digest 양쪽 호출부 모두 `build()` 예외를 사이트 오류로만 기록하고 파일을 지우지 않는다. OPDS 측 유효성 검사도 없다. 막는 장치가 없다.
+- **호출/영향 범위:** `build` caller 26곳(`sync_pipeline`·`selected_sync`·`epub_only` 파생 `build_digest` 포함). 영향은 `output/` 전체 + OPDS 소비자(기기).
+- **권장 수정 방향:** `build()`에서 `write_epub` 실패(및 `build` 중 예외) 시 목표 경로의 부분 파일을 `try/except OSError: pass`로 삭제하고, 임시 경로에 쓴 뒤 원자 이동하는 방식을 검토. OPDS `_serve_catalog`는 당장 유효성 검사를 넣기보다 빌드 원자성이 정답이다.
+- **필요한 회귀 테스트:** `write_epub`이 `False`를 반환하도록 몽키패치한 뒤 (a) 예외 발생, (b) 목표 경로에 파일이 남지 않음, (c) 같은 입력 재빌드가 suffix 없이 같은 파일명으로 성공함을 assert하는 unit 테스트. OPDS에 깨진 zip을 두고 목록 노출 여부를 확인하는 계약 테스트는 선택.
 
-### [ISSUE-002] `local_import` 폴백 저장의 무조건 덮어쓰기
+### [ISSUE-002] 종료·취소 drain이 인플라이트 HTTP보다 짧아 백업 push가 생략되고 다중 PC에서 중복 전송이 발생한다
 
-- **위치:** `websync/backup/local_import.py:168-173`, 대비 `websync/config/manager.py:404-429`
-- **우선순위:** Medium
-- **신뢰도:** Confirmed(코드 사실), 발동 조건은 Likely
-- **문제:** 사이드카 병합 저장은 1차로 `config_manager.update_config(_apply)`(RMW·CAS)를 시도하지만, 예외 시 폴백으로 `config["sites"]=merged; save_config(config)`(revision 검사 없음)를 호출한다. `_apply` 내부에서 디스크 최신과 재병합하므로 1차 경로는 안전하나, 폴백 경로는 병합 전 스냅샷을 그대로 덮어쓴다.
-- **발생 조건:** 폴백이 발동하는 예외(`update_config` 중 충돌·IO 오류)와 동시에 다른 writer(GUI 편집·백업 pull·다른 프로세스)가 설정을 바꾼 경우.
-- **영향:** 동시 변경분이 옛 스냅샷으로 회귀한다(사이트 추가·토큰·기기 ID 유실 가능). `.bak`은 남으므로 완전 손실은 아니나 자동 복구는 아니다.
-- **근거:** `local_import.py:152-173` 직접 열람(폴백에 `expected_revision` 없음), `manager.py:404-429` 직접 열람(정상 경로는 CAS·RMW). `test_backup_atomic_io.py` 통과는 원자 replace만 보장하고 CAS 우회는 다루지 않는다.
-- **반증 확인:** 정상 경로 RMW·`read_json_safe`·tombstone LWW·pull 실패 시 push 스킵은 확인했다. 그러나 폴백 분기는 그 보호를 우회하므로 반증되지 않는다. 도달 가능성은 낮으나(예외+동시 쓰기 결합) GUI·백업·Watch가 모두 writer인 구조에서 현실적이다. dead code가 아니다.
-- **호출/영향 범위:** 시작 시 자동 이어받기·수동 가져오기 → `ConfigManager` → `config.json`. 영향: 사이트 목록·삭제 tombstone·기기·토큰.
-- **권장 수정 방향:** 폴백을 삭제하거나, 폴백에서도 디스크 revision을 다시 읽어 `_apply`를 재실행한 뒤 `save_config(expected_revision=disk_rev)`로 저장한다. 실패하면 저장하지 말고 `sites_changed=False`+경고로 반환한다.
-- **필요한 회귀 테스트:** `update_config` 1회 실패 주입 + 병행 writer가 revision을 올린 상태 → 폴백 후에도 병행 writer 변경이 보존되고 병합분만 추가됨. 폴백 2회 연속 실패 → 파일 미변경·에러 반환.
-
-### [ISSUE-003] 공유 JSON 고정 `.tmp` 충돌
-
-- **위치:** `websync/backup/atomic_io.py:15-33`, 대비 `websync/config/manager.py:446-449`(pid·thread·uuid tmp)
-- **우선순위:** Medium
-- **신뢰도:** Confirmed(코드 사실), 발동 확률은 Likely-low
-- **문제:** `write_json_atomic`의 tmp 경로가 `{path}.tmp` 고정이라 같은 공유 파일을 두 프로세스가 동시에 쓰면 tmp를 밟는다. `os.replace` 자체는 원자적이나 tmp 경합 시 한쪽 내용이 잘리거나 섞일 수 있다.
-- **발생 조건:** 두 PC·두 프로세스가 같은 클라우드 사본에 거의 동시에 push하거나, 폴더 락이 없거나 우회된 경로로 쓸 때.
-- **영향:** 공유 `sites.json`·`synced_posts.json` 일시 손상 가능. `read_json_checked`가 손상본을 `JsonReadError`로 거부하고 원본 보존 루틴이 있어 영구 손실 가능성은 낮으나 push 실패·재시도 부담이 생긴다.
-- **근거:** `atomic_io.py:19` 직접 열람(고정 tmp), `manager.py:446-449` 직접 열람(uuid tmp과 대조). 폴더 락(비차단·busy 스킵)은 1차 방어이나 전역 분산 락이 아님을 AGENTS가 명시한다.
-- **반증 확인:** 폴더 락·검증-선행-쓰기·손상본 거부·원자 replace는 확인했다. 그러나 락 획득 실패 시 스킵이 아니라 락 없이 쓰는 호출자가 있으면 보호가 안 된다. `ConfigManager`가 이미 쓰는 uuid tmp 패턴이 있어 수정 비용이 낮다.
-- **호출/영향 범위:** `BackupSyncService.push`·replica 게시·공유 JSON 쓰기 전반. 영향: 다중 PC 공유 폴더.
-- **권장 수정 방향:** `write_json_atomic`의 tmp를 `{path}.{pid}.{thread}.{uuid}.tmp`로 교체하고, 성공·실패 시 자기 tmp만 정리한다. 기존 고정 tmp 잔재는 시작 시 무시한다.
-- **필요한 회귀 테스트:** 동일 경로에 2 스레드 동시 `write_json_atomic` 200회 → 최종본이 두 입력 중 하나와 정확히 일치하고 tmp 잔재 없음. 중간 판독은 완전한 구버전 또는 완전한 신버전 중 하나.
-
-### [ISSUE-004] NaverCafe 본문 중첩 `<body>`로 잘못된 XHTML
-
-- **위치:** `websync/scrapers/naver_cafe.py:159-173, 198-200`, `websync/epub/builder.py:127-150, 238-266`, `websync/epub/sanitize.py:29-58`
+- **위치:** [service.py](websync/pipeline/service.py) `shutdown_pipeline(timeout=5.0)`·`prepare_shutdown`, [sync_pipeline.py](websync/pipeline/sync_pipeline.py) 협력 취소, [uploader.py](websync/upload/uploader.py) `_upload_to_ip` ("진행 중 POST는 강제 종료하지 않는다")
 - **우선순위:** Medium
 - **신뢰도:** Confirmed
-- **문제:** API 경로에서 `container = soup.body or soup` 뒤 `str(container)`를 반환하므로 `<body>...</body>` 래퍼가 그대로 기사 HTML이 된다. 모바일 폴백도 `div` 컨테이너라 정상이나 API 경로가 우선이다. `sanitize_body_html`은 `<body>`를 제거·해체하지 않고, 빌더는 챕터 `<body>` 안에 그대로 삽입하므로 중첩 `<body>`의 잘못된 XHTML이 된다.
-- **발생 조건:** 카페 API(`contentHtml`)가 있는 공개 글을 수집하고 해당 글이 EPUB에 들어갈 때. 항상 발동하는 구조적 문제다.
-- **영향:** EPUB 검사기·일부 e-ink 리더에서 챕터 검증 실패·본문 누락·스타일 깨짐 가능. 수집 자체는 성공하므로 사용자는 나중에야 발견한다.
-- **근거:** `naver_cafe.py:159-173` 직접 열람(API 우선·`str(container)` 반환), `builder.py:127-150` 직접 열람(살균된 본문을 챕터 `<body>`에 삽입), `sanitize.py:29-58` 직접 열람(`body` 처리 없음). 요약 HTML 무정화 의혹은 반증됐다(생산자가 `Summarizer._format_summary`에서 escape하므로 현 producers 한정 안전, §5 참조).
-- **반증 확인:** 이미지 제거·짧은 본문 스킵·폴백 컨테이너·`sanitize`의 script/on*·`javascript:` 차단은 확인했다. 그러나 `<body>` 래퍼는 어느 단계에서도 정규화되지 않는다. 프레임워크(ebooklib·BeautifulSoup)가 자동 교정한다는 보장도 없다.
-- **호출/영향 범위:** `NaverCafeScraper.fetch_articles` → 파이프라인 기사 배치 → `EpubBuilder.build`·`build_digest` → 전 기기 전송본. 영향: 카페 소스 사용자 전체.
-- **권장 수정 방향:** 스크래퍼 반환 직전에 `container`가 `<body>`이면 자식 노드만 반환(unwrap)하거나, `sanitize_body_html`에 `<body>`·`<html>` 해체 규칙을 추가한다. 두 곳 중 한 곳에만 둔다.
-- **필요한 회귀 테스트:** `<body><p>hi</p></body>` 입력 스크래퍼 후처리 → 출력에 `<body` 없음·`<p>hi</p>` 보존. 빌드된 챕터 XHTML을 XML 파서로 파싱 → 중첩 body 0건·`lxml.etree` 오류 0건.
+- **문제:** 파이프라인 취소·종료는 협력적이다. 진행 중 업로드 POST는 끝까지 기다리고(타임아웃 `25초 + 5초/MB`), 번역도 기사당 30초 예산, 요약 HTTP도 타임아웃까지 대기한다. 그런데 종료 대기는 기본 5초(`shutdown_pipeline`)라서, 대용량 EPUB 업로드·연속 번역 중 종료하면 워커가 락을 쥔 채 살아있는 상태에서 GUI가 먼저 닫힐 수 있다. 더 직접적인 문제는 `_run_pipeline_body` 순서다: 사이트 전송·`mark_synced_many`(로컬 DB 기록)까지 끝낸 뒤 `maybe_backup_push`가 돌아가는데, 이 사이 취소·종료가 끼면 "이 기기 전송 성공 + 로컬 이력 있음 + 공유폴더 미반영" 상태가 된다. 다음에 다른 PC가 pull해도 해당 이력이 없어 같은 기사를 같은 기기에 다시 보낸다.
+- **발생 조건:** 대용량 EPUB(표지·이미지 포함) 전송 중 종료, 번역·요약이 켜진 장문 기사 처리 중 종료. 모두 정상 사용 범위다.
+- **영향:** 데이터 손실은 없다(로컬 이력은 있으므로 같은 PC 재실행은 안전). 그러나 공유폴더 다중 PC 운용의 핵심 약속("다른 PC가 재전송하지 않음")이 깨져 기기에 중복 책이 쌓인다. 프로세스 파일 락은 OS가 프로세스 종료 시 해제하므로 데드락은 아니다.
+- **근거:** `shutdown_pipeline` 123~136행의 5초 상한 vs `_calc_timeout`의 수십 초, `Translator.ARTICLE_TIMEOUT=30.0`, `CalibreWatcher` 안정성 대기. `_run_pipeline_body`에서 push는 전송·마킹 이후이며, `selected_sync._push_after_selected_sync`와 달리 본 파이프라인에는 "기록이 있으면 push 시도 후 종료" 같은 보완이 없다(선택 동기화는 예외 시에도 marked>0이면 push 시도 — 본 파이프라인과 비대칭).
+- **반증 확인:** GUI가 `_on_close(after_drain=...)` drain을 탄다는 과거 감사 기록을 확인했으나, drain 자체가 `shutdown_pipeline` 타임아웃에 묶여 있으면 긴 POST 앞에서는 보장되지 않는다. DB 트랜잭션은 커밋 단위로 안전하므로 손상이 아닌 중복으로 귀결됨을 확인했다.
+- **호출/영향 범위:** `shutdown_pipeline` caller는 GUI 종료 경로. 영향은 공유폴더 운용 PC 전체(중복은 수신 기기에도 가시적).
+- **권장 수정 방향:** (a) 종료 시 `maybe_backup_push`를 best-effort로 1회 시도하는 경로 추가(선택 동기화의 `_push_after_selected_sync`와 대칭), (b) drain 타임아웃을 인플라이트 업로드 타임아웃과 연동하거나 진행 중 POST가 있을 때 사용자에게 "전송 중 — 종료하면 다른 PC에서 중복될 수 있음"을 명시, (c) 가능하면 취소 시점 이후 성공분만이라도 push 후 종료.
+- **필요한 회귀 테스트:** 전송 성공→push 전 취소 주입(fixture로 `maybe_backup_push` 호출 여부 기록) 시나리오에서, 종료 후 로컬 DB에는 있고 공유 history에는 없는 상태가 되면 테스트가 실패하도록(수정 후에는 push 시도 흔적이 남도록) 하는 integration 테스트. 대용량 파일 POST 중 `shutdown_pipeline` 반환 후 워커 생존 여부를 assert하는 concurrency 테스트.
 
-### [ISSUE-005] 요약 단계 취소 미배선 (번역만 배선)
+### [ISSUE-003] daily_digest 모드에서 다이제스트 전송 성공 후에도 사이트 오류 1건이면 전체 실패로 보고한다
 
-- **위치:** `websync/pipeline/sync_pipeline.py:65-69`(번역에만 `cancel_requested` 배선), `websync/pipeline/summarizer.py:59-105`(OpenAI·Ollama HTTP 20~30s 블로킹), `websync/pipeline/translator.py:15-34`(30초 예산·취소 체크)
+- **위치:** [sync_pipeline.py](websync/pipeline/sync_pipeline.py) 480~510행 (`overall_ok = digest_success and site_errors == 0`)
 - **우선순위:** Medium
 - **신뢰도:** Confirmed
-- **문제:** 파이프라인이 `translator.cancel_requested`만 설정하고 `Summarizer`에는 취소 콜백·데드라인을 전달하지 않는다. 요약 HTTP 중 취소는 다음 기사 경계까지 반영되지 않는다.
-- **발생 조건:** AI 요약 enabled + OpenAI/Ollama가 느리거나 멈춘 상태에서 사용자가 취소·종료를 누른 경우.
-- **영향:** 취소·종료 drain이 요약 timeout(20~30s)×기사 수만큼 지연된다. 업로드·이력은 아직 없으므로 데이터 오염은 없으나 체감이 나쁘다.
-- **근거:** `sync_pipeline.py:65-69` 직접 열람(번역 배선만 존재), `summarizer.py:44-57` 직접 열람(fail-open이나 취소 없음), `translator.py:30-34` 직접 열람(취소·예산 있음)과 대조.
-- **반증 확인:** 요약 실패 시 `""` 반환 후 계속되는 fail-open, 기사 경계 취소, 종료 drain 루프는 확인했다. 그러나 진행 중 요약 HTTP 자체를 깨우지는 못하므로 반증되지 않는다. dead code가 아니다.
-- **호출/영향 범위:** 전체·선택 파이프라인의 기사 루프 → `Summarizer.summarize` → OpenAI/Ollama HTTP. 영향: AI 요약 사용자.
-- **권장 수정 방향:** `Summarizer`에도 `cancel_requested`·기사당 데드라인을 전달하고, HTTP 호출 전후·재시도 사이에 체크한다. 진행 중 소켓 강제 종료는 하지 않는다.
-- **필요한 회귀 테스트:** 요약 HTTP를 25초 지연시킨 mock + 시작 1초 후 취소 → 2초 이내에 기사 루프가 `cancelled`로 탈출하고 후속 업로드·이력 0건.
-
-### [ISSUE-006] 응답 유실 시 재전송 (receipt 없음, 설계상 한계)
-
-- **위치:** `websync/upload/uploader.py:117-119`(HTTP 200만 성공), `websync/db/history.py:252-302` 성공분만 기록, `websync/pipeline/sync_pipeline.py` 성공 IP만 mark
-- **우선순위:** Medium
-- **신뢰도:** Likely(코드 근거 강함, 실기기 재현 없음)
-- **문제:** 기기가 파일을 저장한 뒤 응답이 유실되면(타임아웃·연결 끊김·프로세스 종료) 클라이언트는 실패로 기록하고 이력도 남기지 않는다. 다음 실행은 같은 기사를 신규로 보고 다시 보낸다. 기사 집합 hash 파일명이라 배치 구성이 같으면 같은 이름, 다르면 다른 이름의 중복본이 기기에 남을 수 있다.
-- **발생 조건:** 저장 후 응답 전 네트워크 단절·기기 재시작·클라이언트 종료가 겹친 좁은 창.
-- **영향:** 중복 전송(가용성·용량)이며 기존 파일 파괴가 아니다. 빈도는 낮으나 무선 환경에서 0은 아니다.
-- **근거:** `uploader.py:117-119` 직접 열람(200 이외 전부 실패), CodeGraph 확인 `mark_synced_many` 성공 경로 전용 호출. `README`의 응답 유실 한계 서술과 일치하는 방향이다.
-- **반증 확인:** 부분 성공 재시도(`only_ips`), 성공분만 기록, 파일명 hash, `check_batch_filenames` 배치 내 중복 거부는 확인했다. 그러나 기기 측 영속과 클라이언트 기록을 묶는 receipt·멱등 커밋이 없으므로 응답 유실 창은 남는다. 프레임워크가 보장하지 않는다.
-- **호출/영향 범위:** 전 파이프라인 업로드 → 기기 `/upload` → DB 이력. 영향: 무선 전송 전체.
-- **권장 수정 방향:** 단기에는 사용자 문서에 "응답 유실 시 1회 중복 가능"을 유지하고, 중기에는 기기 지원 전제로 idempotent receipt(기기 측 파일 ID·바이트 확인 후 mark) 설계 트랙을 별도 승인받아 진행한다. lease만으로 exactly-once를 주장하지 않는다.
-- **필요한 회귀 테스트:** 저장 후 소켓 절단 주입(mock 서버가 저장하고 응답을 끊음) → 재실행 시 중복본 0건·이력 1건(설계 후). 현 계약에서는 중복 1회를 허용하고 2회 이상을 실패로 판정.
+- **문제:** 합본 모드에서 다이제스트 EPUB이 모든 대상 기기에 전달되고 `mark_synced_many`까지 완료(`digest_success=True`)했더라도, 수집 단계에서 어느 사이트 1곳이라도 예외가 발생했으면(`site_errors>0`) 최종 `success=False`·실패 토스트·`--sync` exit 1이 된다. 책은 이미 기기에 있고 재실행해도 신규 기사가 없어 `no_new → True`가 되므로, 실패 신호는 복구 불가능한 거짓 실패다. 스케줄러·모니터링이 이를 오류로 집계한다.
+- **발생 조건:** 합본 모드 + 2개 이상 사이트 중 1곳 일시 장애(흔함). 스크래퍼 예외는 사이트별로 격리되어 다이제스트는 정상 진행되므로 자주 만날 수 있는 조합이다.
+- **영향:** 거짓 실패 신호 + exit 1. 직접 데이터 영향은 없으나, 사용자가 "실패했으니 다시 실행"을 반복하거나 스케줄 경보에 무감각해져 진짜 실패를 놓친다.
+- **근거:** 481~483행 판정식과 493~510행 토스트 분기. per_site 모드(557행, `success_count == actual AND site_errors == 0`)도 동일하게 엄격하지만, per_site는 실패 사이트 기사가 전송되지 않았으므로 실패 보고가 정당하다. 반면 digest는 실패 사이트 기사가 다이제스트에 애초에 포함되지 않은 채 성공했으므로 의미가 다르다.
+- **반증 확인:** "`site_errors`는 어차피 있어야 한다"를 검토했으나, `failed_sites` 목록이 결과에 이미 보존되므로 정보 손실 없이 `digest_success`만을 기준으로 성공 판정하고 사이트 오류는 `partial` 성격으로 격하할 수 있다. `digest_partial` 플래그와 partial 토스트가 이미 존재해 판정만 바꾸면 된다.
+- **호출/영향 범위:** 합본 모드 사용자 + `--sync` exit 코드 소비자(스케줄러). 결과 dict 소비자(`get_last_pipeline_result`→대시보드 `/api/status`)도 동일 신호를 받는다.
+- **권장 수정 방향:** digest 모드에서 `overall_ok = digest_success and not digest_attempted_fail` 형태로, 다이제스트 자체 성패를 1순위, `site_errors`는 `failed_sites`와 함께 부분 성공(`digest_partial=True` 취급)으로 표현. CLI exit 정책과 토스트 문구를 이에 맞춘다.
+- **필요한 회귀 테스트:** 2사이트 중 1곳 스크래퍼 예외 + 다이제스트 업로드 성공 fixture에서 (a) `digest_success=True`, (b) `failed_sites`에 예외 사이트 포함, (c) 반환 `True` + partial 성격 토스트/상태임을 assert. per_site 모드 동일 조건에서는 `False` 유지 assert(대조).
 
 ## 5. Potential Functional Gaps
 
-- **[Likely Gap] 파이프라인 전체 데드라인 없음.** 기사·이미지·번역·요약·업로드 개별 timeout은 있으나 전체 경과 상한이 없다. 무한 hang 재현은 없으나 장시간 작업에서 종료 예측이 어렵다.
-- **[Confirmed Gap] `get_history` 다기기 표시 임의성.** `websync/db/history.py:343-361`이 `GROUP BY url`에 bare `site_name`·`title`을 선택하므로 다기기 행 중 임의 행이 표시된다. 이력 조회 탭 표시 전용이며 재전송 판단에는 쓰이지 않는다.
-- **[Confirmed Gap] 대시보드 쿼리스트링 404 비대칭.** `websync/servers/dashboard/handler.py:89-125`가 `self.path` 정확 일치라 `/api/log?x=1`·`/api/status?x=1`은 404다. OPDS는 쿼리를 분리한다. 기능 파손이 아니라 클라이언트 호환성 gap이다.
-- **[Confirmed Gap] 정적 분석 게이트 무력화.** `pyrightconfig.json`이 모든 `report*`를 `none`·`basic`으로 끈다. "basedpyright 0 errors" 통과 주장은 vacuous하다. 타입 보장이 아니라 테스트·리뷰 의존 상태다.
-- **[Likely Gap] macOS 실런타임·네이티브 CI 미확인.** launchd 등록·해제·plist 보존 로직은 코드로 확인(§3)했으나 실 macOS 데몬 E2E·네이티브 CI 결과는 본 세션에서 확인하지 못했다.
-- **[추정] 장기 보존 정책 없음.** `scripts/storage_report.py`·`watch get_stats`는 관측 수단만 있고 임계치·자동 정리 정책은 없다. 의도적 보존 정책일 수 있어 버그로 단정하지 않는다.
-- **[추정] 요약 HTML 이중 `<blockquote>` 미관.** 합본 경로(`builder.py:241-246`)가 이미 `<blockquote>`인 요약에 한 번 더 감싸는 구조다. 현 producers는 escape되므로 XSS가 아니라 미관·파서 관대성 영역이다.
-- **반증되어 제외한 것:** `summary_html` 미정화(XSS) 의혹 — 현 생산자(`Summarizer._format_summary`, `summarizer.py:40-42`)가 escape하므로 live 결함이 아니다. 방어적 정화로만 권고한다. `device_client` finally 미바인딩 의혹 — 2차 try 구조상 항상 바인딩되어 성립하지 않는다. shell(`shell=True` 0건)·SQL(플레이스홀더 전용)·주요 경로 traversal(basename+realpath+normcase+테스트)은 코드·테스트 대조로 반증됐다.
+- **Likely Gap — 업로드 결과 딕셔너리 스레드 경합.** `X3Uploader.upload_to_targets`는 호출 시작 시 `self.last_errors = {}`로 리셋하고 워커 스레드들이 같은 dict에 쓴다. CPython GIL 덕에 단일 키 대입은 원자적이라 크래시는 없지만, 같은 `SyncService.uploader` 객체를 두 경로가 동시에 쓰는 순간(예: 대시보드 수동 동기화 + 스케줄 `--sync`는 프로세스 락으로 막히나, GUI 내부 스레드 2개가 같은 uploader를 공유하면) 리셋-쓰기 경합으로 오류 메시지가 유실될 수 있다. 파이프라인은 `upload_results` 반환값을 쓰므로 전송 판정 자체는 안전하고, 유실되는 것은 진단 메시지뿐이다. → 스레드별 지역 dict로 모아 마지막에 병합하는 구조로 정리 권장.
+- **Likely Gap — 서버 정지의 조용한 비동기 잔여.** `OPDSHServer`·`DashboardHTTPServer` 모두 `daemon_threads=False` + `stop()`의 스레드 join 2초인데, 대용량 EPUB 스트리밍 중 `stop()`하면 리스닝 소켓은 닫히지만 진행 중 요청 스레드는 계속 살아 `is_running=False` 이후에도 바이트가 흐른다. 크래시는 아니나 "정지됨" 표시와 실제가 어긋난다. → `stop()` 후 진행 중 요청 추적 또는 join 타임아웃 명시 권장.
+- **추정 — 기기 측 동일 경로 업로드 의미 미확인.** 같은 파일명 재전송 시 덮어쓰기인지 중복 생성인지가 코드로 확정되지 않는다(펌웨어 동작). ISSUE-002의 중복 전송과 결합되면 기기 내 중복 파일로 가시화될 수 있다. 과거 감사도 `docs/AUDIT_VALIDATION.md` 실기기 절차로 미뤄 두었다. 코드로 고칠 수 없고 실측이 필요하다.
+- **추정 — 전송 receipt(응답 유실) 미보장.** 업로드 POST 성공 응답이 유실되면 재전송된다. Watch 재시도 큐 주석도 "exactly-once를 보장하지 않는다"고 명시한다. 설계상 수용된 것으로 보이며 구현 요구가 아니다. 기록용으로 남긴다.
+- **Confirmed Gap — 작업 루트에 무시 대상 런타임 잔재 방치.** `sync_history.db`(20KB)·`x3_websync_pipeline.lock`이 작업 디렉터리에 존재한다. `.gitignore`로 커밋은 차단되지만(`*.db*`·`*.lock`), 감사·테스트 실행 시 실제 사용자 경로(`PROJECT_ROOT`)와 뒤섞일 수 있다. 테스트는 임시 저장소를 강제하는 가드가 있으나, 사람이 루트에서 `--sync`를 돌리면 이 파일들이 오염된다. → README/DEVELOPER에 "루트 직접 실행 금지, stray db/lock 삭제 절차" 한 줄 추가 또는 기동 시 경고 권장.
+- **Confirmed Gap — 정적 타입 게이트가 사실상 비활성화.** `pyrightconfig.json`이 `report*` 전부를 `none`으로 끄고 있어 통과가 trivial하다. `ruff.toml`은 E4/E7/E9/F/I/B만 본다. 타입 회귀를 막는 능력은 없고 린트 최소선만 있다. → `basic` 모드에서 의미 있는 규칙부터 단계적 활성화 권장(Phase 3).
 
 ## 6. Documentation Mismatches
 
-중대 불일치는 확인하지 못했다. 아래는 경미한 사항이다.
+정면 불일치는 없다. 대조한 항목:
 
-- `websync/__init__.py:3`은 `1.4.1`이나 `README.md:71` 다운로드 예시는 구버전 파일명을 예시로 든다. 다운로드 링크가 `/releases/latest`라 실질 영향은 없다.
-- `CLAUDE.md`·`AGENTS.md`는 제목·정본 안내 2줄을 제외하고 본문이 일치한다.
-- `USER_GUIDE.md` 다운로드 충돌 서술(거부 시 보존·실패)은 `publish_local_download` 기본 정책과 일치한다.
-- `docs/AUDIT_IMPLEMENTATION.md`의 "basedpyright 0 errors" 서술과 `pyrightconfig.json`(전면 `none`)의 조합은 게이트 유효성 측면에서 오해를 부른다. 타입 검사가 통과했다는 서술 자체는 거짓이 아닐 수 있으나, 검사 강도가 사실상 꺼져 있어 보증으로 읽기 어렵다. 문서·게이트 중 하나를 고쳐야 한다.
-- `README`·`CLAUDE`·`AGENTS` 전문 대조는 하지 않았으므로 "불일치 없음"을 전수로 주장하지 않는다.
+- README "13종 스크래퍼" = `SCRAPER_TYPES` 13개·`factory._scrapers` 13개 일치.
+- AGENTS/CLAUDE의 CI 구성 서술(리눅스 전체·윈도우 핵심 계약·macOS 전체+optional, frozen은 릴리즈 검사) = `.github/workflows/test.yml` 3잡과 일치.
+- AGENTS의 spec hiddenimports 요구(`local_path`·`filenames`·`sources`·`retry`·`config_recovery`) = `x3_websync.spec` 74~152행에 전부 존재.
+- README "설정·이력·output·logs는 exe 폴더" = `paths.py` frozen 분기 전제와 일치(소스 실행 시 PROJECT_ROOT).
+- AGENTS 스케줄러 261자·OEM 디코딩·crontab 보존 서술 = `scheduler/manager.py` 구현과 일치.
+
+사소한 어긋남 1건: AGENTS 10항 표의 "레거시 `*` … 동기화 시작 시 첫 대상 IP로 이관"은 현재 코드(`remap_legacy_star_to_device`가 첫 history key로 이관)와 일치하나, 다중 기기에서 첫 기기가 아닌 기기의 `*` 행은 삭제·유지 선택이 아니라 "그대로 두어 재전송"이 되는데 문서가 이를 명시하지 않는다. 동작은 올바르며(미수신 기기에 재전송이 맞다) 문서 한 줄 보강이면 된다.
 
 ## 7. Recommended Fix Plan
 
-### Phase 1 — Immediate (데이터·주요 실패, 코드 변경 필요)
+### Phase 1 — Immediate
 
-1. ISSUE-001: 일시 오류 제한 재시도(1~2회·백오프) + 취소 이벤트 전파(다음 IP·다음 배치 중단). 진행 중 POST 강제 종료는 하지 않는다.
-2. ISSUE-002: `local_import` 폴백을 CAS 준수로 교체(재독·재병합 후 `expected_revision` 저장, 실패 시 미저장·경고).
-3. ISSUE-004: NaverCafe `<body>` 정규화(스크래퍼 또는 `sanitize` 중 한 곳).
+1. ISSUE-001: `EpubBuilder.build` 실패 원자성 — 부분 파일 삭제 + (선택) 임시경로 빌드 후 이동. 회귀 테스트 포함.
+2. ISSUE-002: 종료·취소 시 전송 성공분의 공유폴더 push best-effort 보장 — 선택 동기화 `_push_after_selected_sync`와 대칭되는 본 파이프라인 경로 추가 + drain 타임아웃 정책 명시.
+3. ISSUE-003: digest 모드 성공 판정 분리 — `digest_success` 기준 + `site_errors`는 partial/failed_sites로. CLI exit·토스트·대시보드 상태 일관화.
+
+### Phase 2 — Stability
+
+4. 업로더 진단 딕셔너리 스레드 지역화, 서버 `stop()` 잔여 요청 명시, stray db/lock 정리 절차 문서화.
+5. 입력 검증 보강: `translate_to` 자유 입력의 허용 언어코드 검증(현재는 사이트 실패로만 수습), 기기 주소 정규화 결과의 최소 유효성(빈 호스트는 이미 거부됨) 로깅.
+6. 실기기 검증(`docs/AUDIT_VALIDATION.md` 절차): 동일 경로 재전송 의미·한글 파일명 표시 — ISSUE-002와 결합된 가시적 중복의 최종 확인.
+
+### Phase 3 — Structural
+
+7. pyright 규칙 단계적 활성화 + 번역/요약 경로의 취소·예산 단위 테스트(기사 루프 취소는 구현済, 경계 조건 테스트 추가).
+8. 파이프라인 결과 타입 정리: per_site/digest/selected/epub_only의 status 문자열을 상수화하고 대시보드·GUI·CLI가 공유(현재 문자열 분산).
+9. `last_errors`·`last_result` 등 진단 상태의 스레드 안전 접근자 도입.
 
 실제 코드는 수정하지 않았다.
 
-### Phase 2 — Stability (예외·검증·재시도·상태·호환성)
-
-4. ISSUE-005: 요약 취소·데드라인 배선(번역과 대칭).
-5. ISSUE-003: 공유 쓰기 uuid tmp 교체.
-6. `get_history` 표시 확정성(`MAX(synced_at)` 행의 `site_name`·`title`을 서브쿼리로 고정) 또는 표시 전용임을 주석화.
-7. 대시보드 쿼리 분리(OPDS와 대칭) 또는 쿼리 포함 경로를 404가 아니라 정상 처리.
-8. `pyrightconfig.json` 규칙 상향 또는 "타입 게이트는 형식적"임을 문서에 명시.
-9. macOS 토스트 이스케이프를 백슬래시까지 처리(영향은 self-exec Low이나 수정 비용이 낮음).
-
-### Phase 3 — Structural (구조·테스트 가능성·책임 분리)
-
-10. ISSUE-006: 기기 지원 전제로 idempotent receipt 설계(별도 승인 필요). lease만으로 exactly-once를 주장하지 않는다.
-11. 파이프라인 전체 데드라인·진행 상태 계약(개별 timeout과 별개 상한, 취소 지연 SLO 문서화).
-12. 보존 정책 결정(임계치·자동 정리 vs 관측만 유지).
-13. 문서 문자열 고정 테스트(`test_documentation_encoding.py`)의 과민 고정 완화(핵심 문구만 pin).
-
 ## 8. Test Recommendations
 
-단순 "테스트 추가"가 아니라 입력 조건과 기대 결과를 명시한다.
-
-- **Unit — 업로드 재시도:** `requests.post`가 `ConnectionError` 1회 후 200을 반환하도록 주입하고 `upload_to_targets` 호출 → 결과 `{ip: True}`, POST 2회, `last_errors` 비어 있음.
-- **Unit — NaverCafe body:** `contentHtml="<body><p>hi</p></body>"` mock API → 스크래퍼 출력에 `<body` 없음·`<p>hi</p>` 있음. 빌드 챕터를 `lxml.etree`로 파싱 → 오류 0건.
-- **Unit — 요약 escape 유지:** `Summarizer._format_summary('<script>x</script>\nA&B')` → 출력에 `<script` 없음·`&lt;script` 있음·`<br/>` 있음.
-- **Unit — get_history 확정성:** 동일 URL에 기기 A·B 다른 제목으로 기록 후 `get_history` 반복 호출 → 동일 행 반환(또는 최신 행 반환으로 명세 고정).
-- **Integration — 설정 경합:** `update_config` 1회 실패 주입 + 병행 writer revision 상승 상태에서 `local_import` 실행 → 병행 변경 보존·병합분 추가·revision 단조 증가.
-- **Integration — 공유 쓰기 경합:** 2 스레드 동시 `write_json_atomic` 200회 → 최종본이 입력 중 하나와 완전 일치·tmp 잔재 0건.
-- **Integration — E2E 소스→기기:** A글 1·B글 2 이력 사전 기록, B 전송 1회 실패 주입 후 재시도 → 2차 실행은 미전송분만 포함·성공분만 기록·부분 실패 상태 `False`.
-- **Concurrency — 취소:** 요약 25초 지연 mock + 1초 후 취소 → 2초 내 `cancelled`·업로드·이력 0건. 대용량 업로드 timeout 축소 mock + 전송 중 취소 → 다음 배치 경계에서 종료·진행 스레드 정리.
-- **Concurrency — 종료 drain:** 파이프라인 실행 중 `_on_close` → 신규 작업 거부·진행분 commit·pending 보존·backup flush 후 종료.
-- **Regression — 공유 손상:** 손상 JSON·0바이트·미완성 파일 입력 → `JsonReadError`·원본 보존·전송 중단. push 실패 → 전송 전 중단·원본 보존.
-- **Regression — 응답 유실:** 저장 후 응답 절단 mock → 현 계약에서는 중복 1회 허용·2회 이상 실패, 설계 후에는 중복 0건·이력 1건.
-- **Platform-specific — Windows:** 261자 초과 경로 등록 거부·`last_error` 표시, OEM 출력 디코딩 깨짐 없음. **macOS:** unload 실패+job 잔존 → `False`·plist 보존. **Linux:** `%`·공백·작은따옴표·백슬래시 포함 경로의 shlex 왕복 + 가짜 sync 1회 실행.
-- **Security — 서버:** 토큰 없음·과대 body·탈출 경로·동시 sync → 401·400·403·409. **업데이터:** hash·크기 불일치·교체 중단·smoke 실패 → 기존 exe 보존·rollback.
+- **ISSUE-001 Unit:** `ebooklib.write_epub` 몽키패치(`False` 반환) → `build()`가 `RuntimeError` + 목표 경로 파일 부재 + 동일 입력 재빌드 시 suffix 없는 동일 파일명 성공. 기대: 3 assert 모두 통과.
+- **ISSUE-001 Integration:** 깨진 zip을 `output/`에 두고 OPDS 카탈로그 요청 시 목록에서 제외되거나(정책 선택) 최소한 다운로드 시 5xx가 아닌 취급이 문서화됨. 기대: 정책대로 동작.
+- **ISSUE-002 Integration:** FakeCrosspointServer + 대용량 EPUB(타임아웃 유도 지연) 중 `shutdown_pipeline` 호출 → 로컬 DB marked 있음 + 공유 history 미반영 상태 재현 후, 수정 뒤에는 push 시도 흔적(`maybe_backup_push` 호출 기록) 존재. 기대: 수정 전 실패(재현), 수정 후 통과.
+- **ISSUE-002 Concurrency:** 10MB+ 파일 POST 중 취소 → `upload_to_targets`가 모든 future를 회수하고 `results`가 전원 `False` + `last_errors`에 cancel 기록. 기대: hang 없음, 60초 내 반환.
+- **ISSUE-003 E2E:** 2사이트(1곳 스크래퍼 예외 주입) digest 모드 → 반환 `True`, `failed_sites=[예외 사이트]`, 토스트 partial. per_site 동일 조건 → `False` 유지(대조군).
+- **Unit — history:** `remap_legacy_star_to_device` 다중 기기: `*` 행이 첫 키로만 이관되고 다른 키 조회는 여전히 미동기화로 남음. 기대: 다른 기기 재전송 대상 유지.
+- **Unit — config:** CAS 충돌 시 `ConfigConflictError` + 디스크 값 보존, `restore_config` 후旧 revision writer 저장 거부. 기대: 기존 테스트 보강선에서 통과(수행済 영역의 경계 케이스 추가).
+- **Platform-specific:** Windows `schtasks /TR` 261자 초과 경로의 사전 거부 + `last_error` 표시(단위, Windows CI), Linux crontab 읽기 실패 시 기존 크론 보존(수행済 `test_scheduler` 영역 — 경계 케이스 유지), macOS unload 실패 시 plist 보존(수행済 `test_audit_20261105` 영역).
+- **Regression:** 전체 823건 + `--smoke`를 수정 PR마다 실행. frozen EXE 검증은 릴리즈 전 `scripts/verify_isolated_build.py`·`verify_update_swap.py`.
 
 ## 9. Final Assessment
 
-- **Functional Correctness: Acceptable.** 핵심 수집·중복 제거·EPUB·전송·부분 실패 처리는 확인했다. 잔여는 예약·실환경 조건부(ISSUE-001/004/005)다.
-- **Runtime Stability: Acceptable.** 공통 락·취소·drain·개별 timeout은 확인했다. 전체 상한·실플랫폼 장시간 검증은 남았다.
-- **Data Integrity: Acceptable.** DB PK·트랜잭션·설정 원자 저장·다운로드 배타 게시는 확인했다. ISSUE-002/003은 좁은 경합창이며 ISSUE-006은 중복 전송이지 파괴가 아니다.
-- **Error Resilience: Acceptable.** 사이트별 계속·backup pull/push 실패 중단·부분 전송·업데이터 rollback은 확인했다. 재시도 부재(ISSUE-001)가 체감 복원력을 낮춘다.
-- **Cross-platform Robustness: Needs Work.** Windows·Linux 스위트는 본 세션 60 passed로 확인했으나 macOS 실데몬·Linux 실데몬·실기기 검증은 하지 못했다.
-- **Test Confidence: Acceptable.** 본 세션 60 passed + 격리·보안·회귀 테스트 존재를 확인했다. 전체 스위트·frozen·optional 의존성 런타임은 미실행이므로 상한을 두지 않는다.
+| 영역 | 평가 | 근거 |
+|------|------|------|
+| Functional Correctness | Acceptable | 핵심 흐름(수집→중복제거→빌드→미전송 기기만 전송→성공분만 마킹)은 정확. ISSUE-003 같은 보고 판정 오류가 있으나 전송 자체는 올바름 |
+| Runtime Stability | Acceptable | 락·재시도·협력 취소·서버 라이프사이클이 갖춰짐. ISSUE-002의 drain 한계가 감점 요인 |
+| Data Integrity | Good | PK+트랜잭션+WAL, config 원자 저장+CAS+구조 검증, 공유폴더 tombstone 병합. 확정 손상 경로 없음 |
+| Error Resilience | Acceptable | 사이트별 격리·DB 오류 중단·백업 실패 명시·업데이트 rollback. 빌드 실패 잔재(ISSUE-001)가 감점 |
+| Cross-platform Robustness | Acceptable | schtasks/launchd/crontab 분기·OEM 디코딩·normcase·frozen 경로 분기가 실장됨. 실기기·실스케줄러 미검증으로 Good 유보 |
+| Test Confidence | Good | 823건 수집·핵심 162건 직접 실행 통과·contract/회귀 테스트가 실제 보호망 역할 중 |
 
-**실제로 먼저 수정할 문제 3개:**
+**실제로 먼저 수정할 문제 3개:** ISSUE-001(깨진 EPUB 잔존·서빙) → ISSUE-002(종료 시 push 생략·다중 PC 중복) → ISSUE-003(다이제스트 거짓 실패 보고).
 
-1. ISSUE-001 업로드 재시도·취소 전파 — 체감 실패율과 직결된다.
-2. ISSUE-002 `local_import` 폴백 CAS 준수 — 설정 회귀를 막는다.
-3. ISSUE-004 NaverCafe 중첩 `<body>` — EPUB 무결성을 해친다.
+## 10. Follow-up (v1.4.3, 2026-11-29)
 
-## 10. 후속 조치 (2026-11-21 구현 기록)
+위 3건을 포함한 감사 제안 전체를 같은 작업트리에서 수정 완료했다. 커밋 없이 두지 않고 v1.4.3으로 릴리즈한다.
 
-위 진단은 수정 전 상태를 기록한 것이다. 같은 날 아래를 구현하고 회귀 테스트로 고정했다.
-
-- EPUB 무결성(실기기 "잘못된 책" 원인): `sanitize_body_html`이 HTML 주석을 제거한다(네이버 `SE-TEXT` 주석이 ebooklib 0.21 nav 생성을 터뜨려 `nav.xhtml` 없는 부분 zip이 남던 문제). `EpubBuilder.build`·`build_digest`는 `write_epub` 실패 시 예외를 발생시켜 깨진 책이 전송·기록되지 않는다. 오늘 생성분 중 깨진 네이버 3권의 실제 챕터로 재빌드해 `nav.xhtml` 복구를 확인했다.
-- ISSUE-001: 일시 오류(Timeout·연결 끊김·429·5xx) 제한 재시도 + 취소 전파(대기 전송 스킵·재시도 중단, 진행 중 POST는 강제 종료하지 않음). 파이프라인·선택 전송에 취소 콜백을 배선했다.
-- ISSUE-002: `local_import` 폴백도 디스크 재독·재병합 후 CAS 저장, 실패 시 미저장으로 변경했다.
-- ISSUE-003: 공유 JSON tmp를 호출별 고유 경로로 변경했다.
-- ISSUE-005: 요약기에 번역기와 같은 취소·기사당 예산을 배선했다.
-- ISSUE-006: 응답 유실 계약을 사용자 문서에 명시하고 fake 서버 저장-후-절단 모드로 회귀 테스트를 고정했다.
-- Gaps: 대시보드 쿼리스트링 라우팅, `get_history` 최신행 확정, macOS 토스트 이스케이프, 실패 사이트 안내 대화상자·재시도(`failed_sites` 결과 포함).
-- 검증: 영향 범위 239 passed, pyright 0 errors, ruff clean.
-- 남은 범위: 원격 receipt 설계(별도 승인 필요), 실기기·실스케줄러 E2E, 전체 스위트·frozen 검사는 릴리즈 CI에서 수행한다.
+- ISSUE-001: `EpubBuilder.build`/`build_digest` 실패 원자성 + `tests/test_epub_build_atomicity.py`.
+- ISSUE-002: 취소·예외 탈출 시 best-effort push + `_push_after_full_sync` + `tests/test_pipeline_cancel_push.py`.
+- ISSUE-003: digest 판정 분리 + `tests/test_digest_verdict.py`. 기존 계약 테스트 `test_source_to_device.py`의 daily_digest 기대값을 의도된 신 계약(`True` + 부분 정보)으로 갱신.
+- Phase 2: 업로더 오류 병합, 서버 인플라이트 추적, `translate_to` 검증, 문서 1줄 보강.
+- Phase 3: `pipeline/statuses.py` 상수 중앙화, 진단 상태 접근자, pyright `reportArgumentType`를 `epub`·`upload` 스코프에 추가해 0 errors. repo 전체 확대는 94건으로 폭발해 보류.
+- 감사서 원문에 있던 한글 로그 리터럴 1건(`builder.py` 부분 삭제 경고)은 i18n 가드(`test_i18n_no_hangul_literals`)에 걸려 `epub.partial_remove_failed` 카탈로그 키(ko/en)로 이동했다.
