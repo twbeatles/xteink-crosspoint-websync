@@ -72,25 +72,28 @@ class YoutubeScraper(BaseScraper):
         return out
 
     def _fetch_transcript(self, video_id: str, title: str) -> str:
-        try:
-            for lang in (["ko"], ["en"]):
-                try:
-                    transcript = self._fetch_transcript_segments(video_id, lang)
-                    paragraphs = []
+        last_error = None
+        for lang in (["ko"], ["en"]):
+            try:
+                transcript = self._fetch_transcript_segments(video_id, lang)
+            except ImportError:
+                # 선택 의존성 미설치 — 언어 폴백을 돌 필요가 없으므로 즉시 안내
+                print(t("youtube.missing_api"))
+                return ""
+            except Exception as e:
+                last_error = e
+                continue
+            paragraphs = []
+            chunk = []
+            for seg in transcript:
+                chunk.append(seg.get("text") or "")
+                if len(chunk) >= 10:
+                    paragraphs.append("<p>" + " ".join(chunk) + "</p>")
                     chunk = []
-                    for seg in transcript:
-                        chunk.append(seg.get("text") or "")
-                        if len(chunk) >= 10:
-                            paragraphs.append("<p>" + " ".join(chunk) + "</p>")
-                            chunk = []
-                    if chunk:
-                        paragraphs.append("<p>" + " ".join(chunk) + "</p>")
-                    if paragraphs:
-                        return "\n".join(paragraphs)
-                except Exception:
-                    continue
-        except ImportError:
-            print(t("youtube.missing_api"))
-        except Exception as e:
-            print(t("youtube.transcript_failed", video_id=video_id, error=e))
+            if chunk:
+                paragraphs.append("<p>" + " ".join(chunk) + "</p>")
+            if paragraphs:
+                return "\n".join(paragraphs)
+        if last_error is not None:
+            print(t("youtube.transcript_failed", video_id=video_id, error=last_error))
         return ""

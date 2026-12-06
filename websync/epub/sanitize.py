@@ -59,7 +59,8 @@ def sanitize_body_html(content: str) -> str:
             if ":" in name and not name.startswith("xml:"):
                 del tag.attrs[attr]
                 continue
-            if name in ("href", "src", "xlink:href"):
+            # xlink:href 등 ':' 포함 속성은 위에서 이미 삭제되었으므로 여기서는 href/src만 검사
+            if name in ("href", "src"):
                 val = tag.attrs.get(attr)
                 if isinstance(val, list):
                     val = " ".join(str(v) for v in val)

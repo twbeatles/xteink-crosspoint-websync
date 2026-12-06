@@ -45,7 +45,11 @@ class SubstackScraper(BaseScraper):
                     for el in content_soup.select(sel):
                         el.decompose()
                 for tag in content_soup.find_all(True):
-                    tag.attrs = {k: v for k, v in tag.attrs.items() if k in ("href",)}
+                    # src는 유지해야 include_images=true 이미지가 깨지지 않음.
+                    # javascript: URL은 하류 sanitize_body_html이 제거한다.
+                    tag.attrs = {
+                        k: v for k, v in tag.attrs.items() if k in ("href", "src")
+                    }
                 maybe_strip_images(content_soup, site_config)
                 clean_content = str(content_soup)
                 link = ensure_article_url(link, url, title)
