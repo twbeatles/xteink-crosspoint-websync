@@ -1,10 +1,10 @@
 {
   "payload": {
-    "artifact_url": "https://github.com/twbeatles/xteink-crosspoint-websync/releases/download/v1.4.3/xteink-crosspoint-websync-v1.4.3.exe",
-    "expires_at": "2027-11-29T02:54:07Z",
-    "sha256": "75d36b6ef88a202f5ad51cde6c13284c4ae9ffae11991c396f2b87532d2b6514",
-    "size": 28273381,
-    "version": "1.4.3"
+    "artifact_url": "https://github.com/twbeatles/xteink-crosspoint-websync/releases/download/v1.4.4/xteink-crosspoint-websync-v1.4.4.exe",
+    "expires_at": "2027-12-06T08:19:21Z",
+    "sha256": "f5034af952cbe456e79718f3b0acfe7c22aa92aec8281d1a69595a52ead974c2",
+    "size": 28463582,
+    "version": "1.4.4"
   },
-  "signature": "iO24vRA+yN4XqptO2vmTQ/56OVbZ9LyT5auY+Ujo71CsXXz81uTfC3vIpYZn6tBzTtefaLf8mpK44IC+UN25Cg=="
+  "signature": "VnM+WB+i1PyANOMDNHpGF301unxJTMiY/eeptieELPIJAcpvHGcfwqy844XghY/2/nN+6JuTrcwkK8TwPoXWBQ=="
 }
