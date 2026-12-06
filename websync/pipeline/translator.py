@@ -67,11 +67,22 @@ class Translator:
             from googletrans import LANGUAGES
 
             known = {str(k).lower() for k in LANGUAGES}
-            return (
+            if (
                 low in known
                 or low.replace("-", "_") in known
                 or low.replace("_", "-") in known
-            )
+            ):
+                return True
+            # googletrans LANGUAGES는 'pt' 같은 기본 코드만 담고
+            # 'pt-BR' 같은 BCP-47 지역 변형을 키로 갖지 않는다.
+            # CI(full-linux/full-macos)는 googletrans를 설치하므로
+            # 지역 변형이 여기서는 탈락해 테스트가 실패했다.
+            # 명시 허용 목록을 먼저 보고, 기본 언어(앞부분)가
+            # 알려진 코드면 지역 변형으로 인정한다.
+            if low in _COMMON_LANG_CODES:
+                return True
+            base = re.split(r"[-_]", low, maxsplit=1)[0]
+            return base in known
         except Exception:
             return low in _COMMON_LANG_CODES
 
