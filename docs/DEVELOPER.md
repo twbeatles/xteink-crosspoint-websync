@@ -69,7 +69,7 @@ GUI·validator·factory 가 이 목록을 공유합니다.
 | `tistory` | `tistory.py` | 티스토리 RSS + 본문 |
 | `brunch` | `brunch.py` | 브런치 API + 본문 |
 | `newneek` | `newneek.py` | 뉴닉 사이트맵 + `__NEXT_DATA__` |
-| `youtube` | `youtube.py` | 자막 (선택 의존성) |
+| `youtube` | `youtube.py` | 자막 (선택 의존성·미설치/실패 진단 내장) |
 | `substack` | `substack.py` | Substack |
 | `naver_cafe` | `naver_cafe.py` | 공개 카페 |
 | `naver_post` | `naver_post.py` | **서비스 종료** (명확한 예외) |

@@ -243,3 +243,14 @@ CodeGraph 결과는 정적 호출 그래프이며, Tk 콜백·스레드 경계·
 - Phase 2: 업로더 오류 병합, 서버 인플라이트 추적, `translate_to` 검증, 문서 1줄 보강.
 - Phase 3: `pipeline/statuses.py` 상수 중앙화, 진단 상태 접근자, pyright `reportArgumentType`를 `epub`·`upload` 스코프에 추가해 0 errors. repo 전체 확대는 94건으로 폭발해 보류.
 - 감사서 원문에 있던 한글 로그 리터럴 1건(`builder.py` 부분 삭제 경고)은 i18n 가드(`test_i18n_no_hangul_literals`)에 걸려 `epub.partial_remove_failed` 카탈로그 키(ko/en)로 이동했다.
+
+## 11. Follow-up (v1.4.4, 2026-12-06)
+
+> 후속 개선: 13종 스크래퍼 전수 코드 검증 + 실사이트 스모크(8종 성공, `naver_post`는 종료 예외 정상) 후 진단 공백 3건을 수정하고 v1.4.4로 릴리즈한다.
+
+- `YoutubeScraper._fetch_transcript`: 선택 의존성 미설치·자막 실패 진단이 죽은 코드라 조용히 빈 문자열을 반환하던 문제를 수정했다. 미설치면 `missing_api` 안내 후 즉시 종료하고, 실패하면 영상 ID와 원인을 출력한다(`tests/test_youtube_scraper.py` 3건 추가).
+- `SubstackScraper`: 속성 필터가 `href`만 남겨 `include_images=true` 때 이미지가 깨지던 문제를 수정했다. `src`도 유지하고 `javascript:` URL은 하류 sanitize가 제거한다(`tests/test_substack_scraper.py` 신설).
+- `epub/sanitize.py`: 도달 불가능한 `xlink:href` 분기를 제거했다. `:` 포함 속성은 한 단계 앞에서 삭제되므로 `href`·`src`만 검사한다(기존 `tests/test_epub_sanitize.py` 통과).
+- `TistoryScraper` 컨테이너 선택·zero_body 경로에 `tests/test_tistory_scraper.py`를 신설했다. `tistory.zero_body` 메시지의 `scraper.zero_body` 부분일치 판정과 `naver.py`의 `_DETAIL_MAX_WORKERS=3` 상수는 코드 대조로 확인했고 변경하지 않았다.
+- `youtube-transcript-api`는 당일 최신(1.2.6, 1.x `fetch` 표면)과 래퍼 호환을 실측했으므로 의존성 상한을 두지 않았다.
+- 라이브 미확인 범위: `naver`·`naver_cafe`(라이브 대상 부재, 픽스처 테스트로 커버), `youtube`(의존성 미설치 환경), `css`(사용자 선택자 의존).
