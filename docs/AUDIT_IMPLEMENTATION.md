@@ -1,6 +1,6 @@
 # Audit Implementation
 
-최신 후속 기록: [2026-11-05 후속 구현](#2026-11-05-후속-구현). 이전 기록: [2026-11-02](#2026-11-02-후속-구현), [2026-10-21](#2026-10-21-후속-구현), [2026-10-15](#2026-10-15-후속-구현). 이전 기록의 CI·릴리즈 결과를 현재 검증 결과로 재사용하지 않는다.
+최신 후속 기록: [2026-12-11 후속 구현](#2026-12-11-후속-구현). 이전 기록: [2026-11-29](#2026-11-29-후속-구현), [2026-11-05](#2026-11-05-후속-구현), [2026-11-02](#2026-11-02-후속-구현), [2026-10-21](#2026-10-21-후속-구현), [2026-10-15](#2026-10-15-후속-구현). 이전 기록의 CI·릴리즈 결과를 현재 검증 결과로 재사용하지 않는다.
 
 ## 2026-11-05 후속 구현
 
@@ -277,4 +277,24 @@ coverage 실행 시 COVERAGE_FILE을 임시 경로로 지정한다. 사용자 co
 
 - 로컬 영향 영역: 위 회귀 테스트 + 기존 관련 테스트(`test_service`, `test_selected_sync`, `test_pipeline_digest`, `test_job_lifecycle`, `test_dashboard_request_contract` 등) 전부 passed, `ruff check` clean, 스코프 pyright 0 errors.
 - Release 실패(2026-11-29): `test_documentation_encoding.py::test_audit_completion_record_is_filled_and_readable` 1건 — 새 감사서가 `> 후속 개선:` 날짜 줄 계약을 빠뜨린 것이 원인. 본 문서에 2026-11-29 절을 추가하고 감사서에 날짜 줄을 복원해 해소. 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
+- 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록.
+
+## 2026-12-11 후속 구현
+
+[PROJECT_AUDIT.md](../PROJECT_AUDIT.md) 2026-12-11 감사의 ISSUE-001/002/003을 v1.4.5에 반영하고, 동기화 이력 전송시간을 PC 로컬시간으로 표시한다.
+
+### 감사 권고 대조표
+
+| 권고 | 상태 | 변경 | 회귀 테스트 |
+|---|---|---|---|
+| ISSUE-001: 혼합 형식 문자열 MAX 비교 | 수정 | `_canonicalize_time_value()`로 UTC ISO `Z` 정규화. 정식 `Z`는 보존, 레거시 공백·오프셋은 변환. 기존 DB는 초기화 시 1회 정리(`_sweep_legacy_timestamps`), 가져오기 경로도 저장 전 정규화 | `tests/test_history_timestamps.py` 5건(정규화 케이스, 업그레이드 정리, 혼합 형식 대표값, naive 수렴, 왕복 보존) |
+| ISSUE-002: 의존성 상한 미고정 | 수정 | `requirements-lock.txt` 신설(릴리스 환경 실측 고정). 릴리스 워크플로가 락파일을 설치하도록 변경, `requirements.txt`에 안내 주석 | 릴리스 워크플로 전체 suite로 확인(로컬은 `pip install` 없이 버전 표기만 대조) |
+| ISSUE-003: naive T 형식 PC별 상이 해석 | 수정 | 타임존 없는 `T` 형식은 UTC로 간주하고 경고 로그. `_time_key()` 비교 의미는 불변(이미 UTC/로컬 분기 유지, 저장값이 정식이라 도달 불가) | `test_naive_t_import_converges_across_pcs` |
+| 이력 전송시간 로컬 표시 | 추가 | `format_synced_at_local()`로 GUI 표시만 변환. 저장·백업 형식(UTC) 불변 | 기존 GUI 테스트 통과로 확인 |
+
+### 실제 검증 근거
+
+- 로컬 전체 suite(Windows, Python 3.15): `python -m pytest tests/ -q -p no:cacheprovider` **825 passed, 30 skipped**, 1건 실패는 감사서 제목줄 계약(`# Project Audit` 시작, `> 후속 개선:` 날짜 줄, 본 문서 링크) 미준수 1건으로 기능 실패가 아니다. 계약에 맞춰 감사서를 고치고 본 문서에 2026-12-11 절을 추가했다.
+- 관련 영역 재실행: history·백업·가져오기 48 passed, 백업·클라우드·가져오기 40 passed 1 skipped, 파이프라인·GUI 23 passed. `ruff check`·`ruff format --check` clean.
+- 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
 - 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록.

@@ -13,7 +13,7 @@ from websync.backup.format import (
     extract_deleted_posts,
     extract_posts,
 )
-from websync.db.history import SyncHistoryDbError
+from websync.db.history import SyncHistoryDbError, format_synced_at_local
 from websync.gui.widgets import (
     COLOR_DANGER,
     COLOR_FG,
@@ -153,7 +153,7 @@ class HistoryTab(ctk.CTkFrame):
             url = row[0]
             site_name = row[1] if len(row) > 1 else ""
             title = row[2] if len(row) > 2 else ""
-            synced_at = row[3] if len(row) > 3 else ""
+            synced_at = format_synced_at_local(row[3] if len(row) > 3 else "")
             devices = row[4] if len(row) > 4 else ""
             iid = hashlib.sha256((url or "").encode("utf-8")).hexdigest()[:24]
             self._history_url_by_iid[iid] = url

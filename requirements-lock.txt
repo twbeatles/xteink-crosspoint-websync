@@ -1,0 +1,12 @@
+# 릴리스 빌드용 고정 의존성 (ISSUE-002)
+# requirements.txt(하한만 지정)의 스냅샷. 릴리스 워크플로(.github/workflows/release.yml)가
+# 이 파일을 설치하므로 재배포 시점의 최신 버전이 빌드를 깨뜨리지 않는다.
+# 재생성: pip install -r requirements.txt 후 설치된 버전을 아래에 고정한다.
+beautifulsoup4==4.15.0
+ebooklib==0.21
+requests==2.34.2
+lxml==6.2.1
+pytest==9.2.0
+customtkinter==6.0.0
+cryptography==51.0.1
+pyinstaller==6.22.3

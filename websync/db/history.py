@@ -1,4 +1,6 @@
+import logging
 import os
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -7,9 +9,14 @@ from datetime import datetime, timezone
 from websync.core.paths import PROJECT_ROOT, resolve_path
 from websync.i18n import t
 
+logger = logging.getLogger(__name__)
+
 LEGACY_DEVICE_IP = "*"
 HISTORY_MODE_PER_DEVICE = "per_device"
 HISTORY_MODE_GLOBAL_URL = "global_url"
+
+# 이미 정식 UTC 형식이면 그대로 둔다(내보내기 왕복 보존).
+_CANONICAL_Z_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 
 
 def _normalize_history_mode(value: str | None) -> str:
@@ -17,6 +24,27 @@ def _normalize_history_mode(value: str | None) -> str:
     if text in (HISTORY_MODE_PER_DEVICE, HISTORY_MODE_GLOBAL_URL):
         return text
     return HISTORY_MODE_PER_DEVICE
+
+
+def format_synced_at_local(value: str | None) -> str:
+    """UTC 저장값을 PC 로컬 시간 문자열로 변환합니다.
+
+    DB/백업에는 UTC ISO를 그대로 유지하고, 화면 표시용으로만 변환합니다.
+    지원 입력: ISO-8601(Z/오프셋 포함), SQLite CURRENT_TIMESTAMP("YYYY-MM-DD HH:MM:SS",
+    UTC 기준), 레거시 naive 값. 출력: "YYYY-MM-DD HH:MM:SS" (로컬).
+    빈값은 "", 파싱 실패 시 원본 문자열을 그대로 반환합니다.
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        utc_dt = SyncHistoryDb._time_key(text)
+        local_dt = utc_dt.astimezone()
+        return local_dt.strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return text
 
 
 class SyncHistoryDbError(Exception):
@@ -73,6 +101,7 @@ class SyncHistoryDb:
                     else:
                         self._create_v2_table(conn)
                     self._create_deleted_posts_table(conn)
+                    self._sweep_legacy_timestamps(conn)
                     conn.commit()
             except SyncHistoryDbError:
                 raise
@@ -114,6 +143,63 @@ class SyncHistoryDb:
             (LEGACY_DEVICE_IP,),
         )
         conn.execute("DROP TABLE synced_posts_legacy")
+
+    @staticmethod
+    def _canonicalize_time_value(value: str | None) -> str:
+        """저장용 시각 문자열을 UTC ISO Z 형식으로 정규화합니다.
+
+        이미 정식 형식이면 그대로 둡니다(내보내기 왕복 보존).
+        레거시 공백 형식과 오프셋 형식은 UTC Z로 변환합니다.
+        타임존이 없는 T 형식은 UTC로 간주하고 경고를 남깁니다(ISSUE-003).
+        파싱 불가 값은 그대로 둡니다.
+        """
+        text = (value or "").strip()
+        if not text:
+            return ""
+        if _CANONICAL_Z_RE.match(text):
+            return text
+        try:
+            parsed = datetime.fromisoformat(
+                text.replace("Z", "+00:00").replace(" ", "T", 1)
+            )
+        except (TypeError, ValueError):
+            return text
+        if parsed.tzinfo is None:
+            if " " not in text:
+                logger.warning("naive timestamp assumed as UTC: %r", text)
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        normalized = parsed.astimezone(timezone.utc)
+        base = normalized.strftime("%Y-%m-%dT%H:%M:%S")
+        if normalized.microsecond:
+            base += f".{normalized.microsecond:06d}"
+        return base + "Z"
+
+    @staticmethod
+    def _sweep_legacy_timestamps(conn: sqlite3.Connection) -> int:
+        """이미 저장된 비정식 시각을 UTC ISO Z로 정규화합니다. (ISSUE-001)
+
+        기존 DB(마이그레이션 완료 포함)에 남은 레거시 공백 형식을 바로잡아
+        문자열 MAX/ORDER BY가 시간 순서와 일치하게 합니다.
+        모든 쓰기 경로가 정식 형식만 저장하므로 멱등합니다.
+        """
+        total = 0
+        for table, column in (
+            ("synced_posts", "synced_at"),
+            ("deleted_posts", "deleted_at"),
+        ):
+            rows = conn.execute(
+                f"SELECT url, device_ip, {column} FROM {table}"
+            ).fetchall()
+            for url, device_ip, value in rows:
+                canonical = SyncHistoryDb._canonicalize_time_value(value or "")
+                if canonical and canonical != (value or ""):
+                    conn.execute(
+                        f"UPDATE {table} SET {column} = ? "
+                        "WHERE url = ? AND device_ip = ?",
+                        (canonical, url, device_ip),
+                    )
+                    total += 1
+        return total
 
     def is_synced_for_device(self, url: str, device_ip: str) -> bool:
         """특정 기기에 해당 URL이 이미 전송되었는지 확인합니다.
@@ -479,7 +565,9 @@ class SyncHistoryDb:
                             continue
                         url = (item.get("url") or "").strip()
                         device_ip = (item.get("device_ip") or "").strip()
-                        deleted_at = (item.get("deleted_at") or "").strip()
+                        deleted_at = self._canonicalize_time_value(
+                            item.get("deleted_at") or ""
+                        )
                         if not url or not device_ip or not deleted_at:
                             continue
                         cursor.execute(
@@ -574,7 +662,9 @@ class SyncHistoryDb:
                             continue
                         site_name = post.get("site_name") or ""
                         title = post.get("title") or ""
-                        synced_at = post.get("synced_at") or ""
+                        synced_at = self._canonicalize_time_value(
+                            post.get("synced_at") or ""
+                        )
 
                         cursor.execute(
                             "SELECT deleted_at FROM deleted_posts WHERE url = ? AND device_ip = ?",
