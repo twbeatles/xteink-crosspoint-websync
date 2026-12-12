@@ -453,6 +453,21 @@ class SyncTab(
             anchor="w",
         )
         self.sched_status_label.pack(fill="x", padx=12, pady=(0, 10))
+        self.recent_sync_label = ctk.CTkLabel(
+            scheduler_card, font=get_font(12), anchor="w", justify="left",
+            text=t("gui.schedule.recent_none"),
+        )
+        self.recent_sync_label.pack(fill="x", padx=12, pady=(0, 6))
+        make_button(
+            scheduler_card, t("gui.schedule.refresh"), self._refresh_schedule_status,
+            kind="secondary",
+        ).pack(anchor="w", padx=12, pady=(0, 8))
+        if self.service.config.get("experimental_news_retry"):
+            make_button(
+                scheduler_card, t("pipeline.news_retry_button"), self._retry_stored_news,
+                kind="secondary",
+            ).pack(anchor="w", padx=12, pady=(0, 8))
+        self.after(100, self._refresh_recent_sync)
 
     # ------------------------------------------------------------------
     # 시작 안내

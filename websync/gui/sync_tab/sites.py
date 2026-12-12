@@ -2,9 +2,22 @@ from __future__ import annotations
 
 import copy
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from websync.gui.widgets import FONT_FAMILY
+import customtkinter as ctk
+
+from websync.config.opml import (
+    exportable_subscriptions,
+    read_subscriptions,
+    write_subscriptions,
+)
+from websync.gui.widgets import (
+    FONT_FAMILY,
+    create_scrolled_tree,
+    make_button,
+    setup_dialog,
+)
 from websync.i18n import t
 
 
@@ -253,13 +266,29 @@ class SyncSitesMixin:
         file_path = filedialog.asksaveasfilename(
             title=t("gui.sync.export_title"),
             defaultextension=".json",
-            filetypes=[("JSON", "*.json")],
+            filetypes=[("JSON", "*.json"), ("OPML", "*.opml")],
         )
         if not file_path:
             return
 
         try:
-            self.config_manager.export_sites(file_path, indices)
+            if Path(file_path).suffix.lower() == ".opml":
+                config = self.config_manager.load_config()
+                sites = config.get("sites", [])
+                selected_sites = (
+                    sites if indices is None
+                    else [sites[i] for i in indices if 0 <= i < len(sites)]
+                )
+                exportable = exportable_subscriptions(selected_sites)
+                if not messagebox.askyesno(
+                    t("gui.sync.export_title"),
+                    t("pipeline.opml_export_confirm", count=len(exportable)),
+                    default=messagebox.NO,
+                ):
+                    return
+                write_subscriptions(file_path, exportable)
+            else:
+                self.config_manager.export_sites(file_path, indices)
             messagebox.showinfo(t("dialog.info"), t("gui.sync.export_ok"))
         except Exception as e:
             messagebox.showerror(
@@ -268,27 +297,89 @@ class SyncSitesMixin:
 
     def _import_sites_action(self):
         file_path = filedialog.askopenfilename(
-            title=t("gui.sync.import_title"), filetypes=[("JSON", "*.json")]
+            title=t("gui.sync.import_title"),
+            filetypes=[("JSON / OPML", "*.json *.opml"), ("JSON", "*.json"), ("OPML", "*.opml")],
         )
         if not file_path:
             return
 
         try:
+            if Path(file_path).suffix.lower() == ".opml":
+                self._review_opml(file_path)
+                return
             added_sites = self.config_manager.import_sites(file_path)
-            if added_sites:
-                # import_sites는 파일에 저장하지만 self.service.config(메모리)는 갱신하지 않으므로
-                # 명시적으로 config를 리로드하여 _refresh_site_tree가 최신 사이트를 반영하도록 함
-                self.service._reload_config()
-                self._refresh_site_tree()
-                self.service.schedule_backup_push()
-                names = ", ".join([s.get("name", "") for s in added_sites])
-                messagebox.showinfo(
-                    t("dialog.info"),
-                    t("gui.sync.import_ok", count=len(added_sites), names=names),
-                )
-            else:
-                messagebox.showinfo(t("dialog.info"), t("gui.sync.import_none"))
+            self._show_imported_sites(added_sites)
         except Exception as e:
             messagebox.showerror(
                 t("dialog.error"), t("gui.sync.import_failed", error=e)
             )
+
+    def _show_imported_sites(self, added_sites):
+        if not added_sites:
+            messagebox.showinfo(t("dialog.info"), t("gui.sync.import_none"))
+            return
+        self.service._reload_config()
+        self._refresh_site_tree()
+        self.service.schedule_backup_push()
+        names = ", ".join(site.get("name", "") for site in added_sites[:10])
+        if len(added_sites) > 10:
+            names += " …"
+        messagebox.showinfo(
+            t("dialog.info"), t("gui.sync.import_ok", count=len(added_sites), names=names)
+        )
+
+    def _review_opml(self, file_path):
+        rows, invalid = read_subscriptions(file_path)
+        existing = {
+            (site.get("url") or "").strip().lower()
+            for site in self.config_manager.load_config().get("sites", [])
+        }
+        candidates = []
+        for site, group in rows:
+            # Shared site settings use case-insensitive collision keys.
+            key = site["url"].lower()
+            if key not in existing:
+                candidates.append((site, group))
+                existing.add(key)
+
+        title = t("pipeline.opml_review")
+        summary = t(
+            "pipeline.opml_review_summary", duplicates=len(rows) - len(candidates), invalid=invalid
+        )
+        if not candidates:
+            messagebox.showinfo(title, summary + "\n\n" + t("gui.sync.import_none"))
+            return
+        dialog = ctk.CTkToplevel(self.app.root)
+        dialog.title(title)
+        setup_dialog(dialog, self.app.root, 820, 460)
+        ctk.CTkLabel(dialog, text=summary, wraplength=760).pack(fill="x", padx=12, pady=8)
+        host = ctk.CTkFrame(dialog)
+        host.pack(fill="both", expand=True, padx=12, pady=8)
+        tree = create_scrolled_tree(host, ("name", "group", "url"), height=10)
+        tree.configure(selectmode="extended")
+        tree.heading("name", text=t("gui.sync.col_site_name"))
+        tree.heading("group", text=t("pipeline.opml_group"))
+        tree.heading("url", text=t("pipeline.opml_feed"))
+        for index, (site, group) in enumerate(candidates):
+            tree.insert("", "end", iid=str(index), values=(site["name"], group, site["url"]))
+
+        def add_selected():
+            selected = [candidates[int(i)][0] for i in tree.selection()]
+            if not selected:
+                return
+            try:
+                added = self.config_manager.merge_imported_sites(selected, skip_unchanged=True)
+            except Exception as error:
+                messagebox.showerror(title, t("pipeline.opml_error", error=error), parent=dialog)
+                return
+            dialog.destroy()
+            self._show_imported_sites(added)
+
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(fill="x", padx=12, pady=8)
+        make_button(
+            buttons, t("pipeline.opml_select_all"),
+            lambda: tree.selection_set(tree.get_children()),
+        ).pack(side="left")
+        make_button(buttons, t("pipeline.opml_add"), add_selected).pack(side="right")
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())

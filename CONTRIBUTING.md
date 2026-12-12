@@ -10,6 +10,6 @@ Keep changes focused, preserve existing user data, and do not claim tests or pla
 
 1. Update `websync/__init__.py` and add `docs/releases/vX.Y.Z.md`.
 2. Commit and push the release commit to `main`.
-3. Wait for both required CI jobs to pass.
+3. Wait for the Linux, Windows, and macOS jobs in the Tests workflow to pass.
 4. Create and push the matching `vX.Y.Z` tag.
 5. Confirm the Release workflow built and smoke-checked the Windows executable, published the signed manifest, and updated `updates/latest.json`.

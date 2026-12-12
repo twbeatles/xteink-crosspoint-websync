@@ -126,6 +126,61 @@ def _db_rows(db: SyncHistoryDb) -> list[tuple]:
         conn.close()
 
 
+@pytest.mark.parametrize("scenario", ["success", "unacknowledged", "changed_file", "backup_failed"])
+def test_news_retry_uses_stored_epub_only_for_unfinished_device(
+    tmp_path, scenario
+):
+    first = FakeCrosspointServer().start()
+    second = FakeCrosspointServer().start()
+    try:
+        svc, db, config = _make_service(
+            str(tmp_path), first.host,
+            devices=[{"name": "Second", "ip": second.host, "id": "dev_second"}],
+        )
+        config.patch_fields(experimental_news_retry=True)
+        if scenario == "unacknowledged":
+            second.state.store_then_drop_upload = True
+        else:
+            second.state.upload_status = 403
+            second.state.store_upload = False
+        assert _run_with_articles(svc, [_article("A")]) is False
+        assert len(first.state.uploads) == 1
+        assert {key for _url, key in _db_rows(db)} == {"dev_primary"}
+        job = svc._news_retry.read()[0]
+        assert job["host"] == second.host
+        if scenario == "changed_file":
+            from pathlib import Path
+
+            (Path(job["output"]) / job["file"]).write_bytes(b"changed")
+
+        second.state.store_then_drop_upload = False
+        second.state.upload_status = 200
+        second.state.store_upload = True
+        attempts = len(second.state.uploads)
+        restarted = SyncService(config, db=db)
+        if scenario == "backup_failed":
+            from unittest.mock import Mock
+
+            restarted.maybe_backup_push = Mock(return_value={"ok": False})
+        with patch.object(ScraperFactory, "get_scraper", side_effect=AssertionError("refetch")):
+            summary = restarted.retry_news_epubs(log_callback=lambda _message: None)
+        assert len(first.state.uploads) == 1
+        if scenario in ("unacknowledged", "changed_file"):
+            assert summary["blocked"] == 1
+            assert len(second.state.uploads) == attempts
+            assert {key for _url, key in _db_rows(db)} == {"dev_primary"}
+        else:
+            assert summary["sent"] == 1
+            assert len(second.state.uploads) == attempts + 1
+            assert first.state.uploads[0]["sha256"] == second.state.uploads[-1]["sha256"]
+            assert {key for _url, key in _db_rows(db)} == {"dev_primary", "dev_second"}
+            assert restarted._news_retry.read() == []
+            assert summary["backup_failed"] == (scenario == "backup_failed")
+    finally:
+        first.stop()
+        second.stop()
+
+
 def test_PIPE_01_success_records_history_and_valid_epub(tmp_path):
     srv = FakeCrosspointServer().start()
     try:

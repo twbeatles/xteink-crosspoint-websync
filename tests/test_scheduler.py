@@ -305,3 +305,32 @@ def test_crontab_absent_is_created(tmp_path):
         assert mgr.register_daily_task("07", "30") is True
     assert SchedulerManager.CRON_BLOCK_BEGIN in written["input"]
     assert mgr.last_error == ""
+def test_windows_task_details_use_xml_and_hresult(monkeypatch):
+    import subprocess
+
+    from websync.scheduler.manager import SchedulerManager
+
+    manager = SchedulerManager()
+    xml = """<?xml version="1.0" encoding="UTF-16"?>
+    <Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+      <Triggers><CalendarTrigger><StartBoundary>2026-12-12T07:30:00</StartBoundary>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+      </CalendarTrigger></Triggers><Settings><Enabled>{}</Enabled></Settings>
+    </Task>"""
+    outcomes = iter([
+        (0, xml.format("true").encode("utf-16")),
+        (0, xml.format("false").encode("utf-16")),
+        (0x80070002, b""),
+        (0, b"not XML"),
+    ])
+
+    def run(command, **_kwargs):
+        assert command[-2:] == ["/xml", "/hresult"]
+        code, stdout = next(outcomes)
+        return subprocess.CompletedProcess(command, code, stdout)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert manager.get_windows_task_details() == ("registered_waiting", "07:30")
+    assert manager.get_windows_task_details() == ("disabled", None)
+    assert manager.get_windows_task_details() == ("not_registered", None)
+    assert manager.get_windows_task_details() == ("status_unknown", None)

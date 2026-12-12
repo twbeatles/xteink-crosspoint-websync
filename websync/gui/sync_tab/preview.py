@@ -19,7 +19,7 @@ from websync.gui.widgets import (
     setup_dialog,
 )
 from websync.i18n import t
-from websync.pipeline.statuses import CANCELLED, DB_ERROR, ERRORS, FAILED
+from websync.pipeline.statuses import CANCELLED, DB_ERROR, ERRORS, FAILED, NO_SITES
 
 CHECKED = "☑"
 UNCHECKED = "☐"
@@ -47,12 +47,16 @@ class SyncPreviewMixin:
         self.app._set_sync_ui_busy(True)
         self.app._reset_progress()
         self.app._set_status(t("gui.bottom.status_previewing"), "busy")
+        self._preview_data = []
+        self._preview_result = {}
 
         def run():
             log_cb = self.app._make_log_callback()
             prog_cb = self.app._make_progress_callback()
             self._preview_data = self.service.preview_articles(
-                log_callback=log_cb, progress_callback=prog_cb
+                log_callback=log_cb,
+                progress_callback=prog_cb,
+                result_callback=self._preview_result.update,
             )
 
         self.app._start_pipeline_ui_task(
@@ -64,27 +68,40 @@ class SyncPreviewMixin:
         self.app._reset_progress()
         self.app._log_message(t("gui.preview.log_done"))
 
-        result = self.service.get_last_pipeline_result()
-        if not self._preview_data and result.get("status") == CANCELLED:
-            self.app._set_status(t("pipeline.cancelled"), "warn")
+        result = self._preview_result
+        status = result.get("status")
+        if status == DB_ERROR:
+            self._preview_data = []
+            self.app._set_status(t("gui.preview.history_failed"), "error")
             return
-        if not self._preview_data and result.get("status") in (
-            ERRORS,
-            FAILED,
-            DB_ERROR,
-        ):
-            self.app._set_status(t("gui.bottom.status_failed"), "error")
+        if status in (FAILED, NO_SITES):
+            fallback = (
+                "gui.bottom.result_no_sites" if status == NO_SITES else "gui.bottom.status_failed"
+            )
+            self.app._set_status(result.get("message") or t(fallback), "warn")
             return
 
-        if not self._preview_data:
+        notice = ""
+        if status == CANCELLED:
+            notice = t("pipeline.cancelled")
+        if result.get("failed_sites"):
+            failed = t("gui.sync.failed_list", sites=", ".join(result["failed_sites"]))
+            notice = f"{notice}\n{failed}" if notice else failed
+        if notice:
+            kind = "error" if status == ERRORS and not self._preview_data else "warn"
+            self.app._set_status(notice.replace("\n", " "), kind)
+            if not self._preview_data:
+                return
+        elif not self._preview_data:
             self.app._set_status(t("gui.bottom.result_preview_empty"), "ok")
             messagebox.showinfo(
                 t("gui.preview.result_title"), t("gui.preview.no_articles")
             )
             return
-        self.app._set_status(
-            t("gui.bottom.result_preview", count=len(self._preview_data)), "ok"
-        )
+        else:
+            self.app._set_status(
+                t("gui.bottom.result_preview", count=len(self._preview_data)), "ok"
+            )
 
         articles = list(self._preview_data)
         dialog = ctk.CTkToplevel(self.app.root)
@@ -98,6 +115,10 @@ class SyncPreviewMixin:
 
         top = ctk.CTkFrame(dialog, fg_color="transparent")
         top.pack(side="top", fill="x", padx=14, pady=(12, 0))
+        if notice:
+            ctk.CTkLabel(
+                dialog, text=notice, wraplength=780, justify="left"
+            ).pack(side="top", fill="x", padx=14)
         ctk.CTkLabel(
             top,
             text=t("gui.preview.hint"),

@@ -72,6 +72,7 @@ class StorageGuard:
             first in {"output", "logs", "dist", ".updates"}
             or first.startswith("config.json")
             or first.startswith("sync_history.db")
+            or first.startswith(("last_sync_result.json", "news_retry_jobs.json"))
             or first in {"sites.json", "synced_posts.json", "manifest.json"}
             or first.endswith(".lock")
             or "설정백업" in first

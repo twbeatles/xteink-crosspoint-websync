@@ -26,6 +26,7 @@ class WebDashboard:
         get_status_callback: Optional[Callable[[], dict]] = None,
         allow_lan: bool = False,
         cancel_callback: Optional[Callable[[], bool]] = None,
+        get_recent_sync_callback: Optional[Callable[[], dict]] = None,
     ):
         self.port = port
         self.bind_host = bind_host
@@ -36,6 +37,7 @@ class WebDashboard:
         self.get_status_callback = get_status_callback
         self.allow_lan = allow_lan
         self.cancel_callback = cancel_callback
+        self.get_recent_sync_callback = get_recent_sync_callback
         self._server: Optional[DashboardHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
         self._running = False
@@ -56,6 +58,7 @@ class WebDashboard:
                 self.get_status_callback,
                 self.allow_lan,
                 self.cancel_callback,
+                self.get_recent_sync_callback,
             )
             self.port = self._server.server_port
             self._thread = threading.Thread(

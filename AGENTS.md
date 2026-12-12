@@ -691,6 +691,13 @@ feat(gui): Add sync history viewer tab with re-send capability
 
 ---
 
+## v1.5.0 동기화·구독 후속
+
+- 미리보기는 일부 소스 실패와 취소를 표시하고 이력 DB 오류 시 선택을 막는다. 전체·선택·미리보기의 이력 판정은 SQLite 일괄 조회를 사용한다.
+- 최근 전체 동기화 결과는 설치별 `last_sync_result.json`에 저장한다. GUI와 인증된 대시보드에서 조회하며 공유 백업에 포함하지 않는다. Windows 예약 상태는 OS 작업 XML을 읽고 앱 설정과 비교한다.
+- 사이트 메뉴의 OPML 교환은 표준 RSS/Atom에 적용한다. 가져온 소스는 기본 비활성이고 CSS 규칙이나 이력은 기존 JSON 경로를 사용한다.
+- 뉴스 EPUB 수동 재전송은 기본값이 꺼진 `experimental_news_retry` 실험 기능이다. 모의 CrossPoint 테스트와 후속 실기기 검증 범위는 [개선 계획](PROJECT_ENHANCEMENT_PLAN.md#구현-진행-기록)에 기록한다.
+
 ## 공통 작업 규칙
 
 이 저장소의 개발 작업에서는 다음 규칙을 따른다.

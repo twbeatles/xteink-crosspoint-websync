@@ -214,8 +214,7 @@ def _sync_selected_locked(
                 item["_digest_site_name"] = digest_site_name
                 digest_flat.append(item)
         upload_batches = group_articles_by_pending_targets(
-            db.is_synced_for_device,
-            db.is_synced,
+            *db.history_checks((a.get("url") or "").strip() for a in digest_flat),
             digest_flat,
             upload_targets,
             history_mode=history_mode,
@@ -262,12 +261,19 @@ def _sync_selected_locked(
                 mark_batch = collect_mark_entries_from_triples(
                     batch_results,
                     batch_urls,
-                    is_synced_for_device=db.is_synced_for_device,
+                    is_synced_for_device=db.history_checks(
+                        url.strip() for url, _, _ in batch_urls
+                    )[0],
                     ip_to_history_key=ip_hist_map,
                 )
                 if mark_batch:
                     db.mark_synced_many(mark_batch)
                     state["marked"] += len(mark_batch)
+                if config.get("experimental_news_retry"):
+                    service.remember_failed_news_epub(
+                        epub_path, batch_urls, batch_ips, batch_results,
+                        upload_targets, uploader.remote_dir, history_mode,
+                    )
             any_ok = upload_any_ok(upload_results)
             all_ok = upload_all_ok(upload_results, pending_ips)
 
@@ -303,8 +309,7 @@ def _sync_selected_locked(
                 progress_callback(idx, actual_work)
 
             upload_batches = group_articles_by_pending_targets(
-                db.is_synced_for_device,
-                db.is_synced,
+                *db.history_checks((a.get("url") or "").strip() for a in arts),
                 arts,
                 upload_targets,
                 history_mode=history_mode,
@@ -344,12 +349,24 @@ def _sync_selected_locked(
                     batch_results,
                     batch_articles,
                     site_name=site_name,
-                    is_synced_for_device=db.is_synced_for_device,
+                    is_synced_for_device=db.history_checks(
+                        (a.get("url") or "").strip() for a in batch_articles
+                    )[0],
                     ip_to_history_key=ip_hist_map,
                 )
                 if mark_batch:
                     db.mark_synced_many(mark_batch)
                     state["marked"] += len(mark_batch)
+                if config.get("experimental_news_retry"):
+                    service.remember_failed_news_epub(
+                        epub_path,
+                        [
+                            (art["url"], art.get("site_name") or site_name, art.get("title") or "")
+                            for art in batch_articles
+                        ],
+                        batch_ips, batch_results, upload_targets, uploader.remote_dir,
+                        history_mode,
+                    )
 
             any_ok = upload_any_ok(upload_results)
             all_ok = upload_all_ok(upload_results, pending_ips)

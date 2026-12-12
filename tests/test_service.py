@@ -170,7 +170,7 @@ def test_pipeline_no_new_articles_returns_true():
     cm.get_resolved_output_dir.return_value = "./output"
 
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=False)
+    svc.db.mark_synced("https://ex.com/1", "A", "t", "127.0.0.1")
     with patch.object(ScraperFactory, "get_scraper") as mock_get:
         mock_get.return_value.fetch_articles.return_value = [
             {"title": "t", "content": "<p>x</p>", "url": "https://ex.com/1"},
@@ -199,8 +199,6 @@ def test_pipeline_partial_upload_marks_only_successful_devices():
     cm.get_resolved_output_dir.return_value = "./output"
 
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
-    svc.db.is_synced_for_device = MagicMock(return_value=False)
     svc.db.mark_synced_many = MagicMock(return_value=1)
     with patch.object(svc, "_reload_config"):
         with patch.object(svc, "maybe_backup_pull", return_value={"skipped": True}):
@@ -245,7 +243,6 @@ def test_pipeline_cancel_after_first_device_batch_skips_remaining_batch():
     cm.load_config.return_value = cfg
     cm.get_resolved_output_dir.return_value = "./output"
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
     svc.db.mark_synced_many = MagicMock(return_value=1)
     article = {"title": "one", "content": "<p>one</p>", "url": "https://ex.com/1"}
 
@@ -297,12 +294,7 @@ def test_pipeline_skips_already_synced_device_on_retry():
     cm.get_resolved_output_dir.return_value = "./output"
 
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
-
-    def synced_side(url, ip):
-        return ip == "10.0.0.1"
-
-    svc.db.is_synced_for_device = MagicMock(side_effect=synced_side)
+    svc.db.mark_synced("https://ex.com/1", "A", "t", "10.0.0.1")
     svc.db.mark_synced_many = MagicMock(return_value=1)
     with patch.object(svc, "_reload_config"):
         with patch.object(svc, "maybe_backup_pull", return_value={"skipped": True}):
@@ -351,10 +343,7 @@ def test_pipeline_builds_separate_epubs_for_divergent_device_history():
     cm.load_config.return_value = cfg
     cm.get_resolved_output_dir.return_value = "./output"
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
-    svc.db.is_synced_for_device = MagicMock(
-        side_effect=lambda url, key: key == "10.0.0.1" and url == "https://ex.com/1"
-    )
+    svc.db.mark_synced("https://ex.com/1", "A", "one", "10.0.0.1")
     svc.db.mark_synced_many = MagicMock(return_value=1)
 
     def upload(_path, *, only_ips):
@@ -409,8 +398,6 @@ def test_pipeline_uses_startup_snapshot_when_service_components_change_mid_run()
     cm.load_config.return_value = cfg
     cm.get_resolved_output_dir.return_value = "./output"
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
-    svc.db.is_synced_for_device = MagicMock(return_value=False)
     svc.db.mark_synced_many = MagicMock(return_value=1)
     original_uploader = svc.uploader
     replacement_uploader = MagicMock()
@@ -519,8 +506,14 @@ def test_daily_digest_already_synced_is_success():
     cm.get_resolved_output_dir.return_value = "./output"
 
     svc = SyncService(cm)
-    svc.db.needs_sync = MagicMock(return_value=True)
-    svc.db.is_synced_for_device = MagicMock(return_value=True)  # 이미 전부 전송
+    needs_sync_many = svc.db.needs_sync_many
+
+    def delivered_after_collection(*args, **kwargs):
+        pending = needs_sync_many(*args, **kwargs)
+        svc.db.mark_synced("https://ex.com/1", "A", "t", "127.0.0.1")
+        return pending
+
+    svc.db.needs_sync_many = MagicMock(side_effect=delivered_after_collection)
     with patch.object(svc, "_reload_config"):
         with patch.object(svc, "maybe_backup_pull", return_value={"skipped": True}):
             with patch.object(svc, "maybe_backup_push", return_value={"skipped": True}):

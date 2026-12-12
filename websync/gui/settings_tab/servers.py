@@ -91,6 +91,7 @@ class SettingsServersMixin:
                 get_log_callback=self.app._get_log_for_web,
                 pipeline_busy_callback=self.service.is_pipeline_running,
                 get_status_callback=self.service.get_last_pipeline_result,
+                get_recent_sync_callback=self.service.get_recent_sync_result,
                 allow_lan=self.web_allow_lan_var.get(),
                 cancel_callback=cancel_cb,
             )

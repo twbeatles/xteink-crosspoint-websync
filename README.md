@@ -152,6 +152,7 @@ Engineered specifically for superior readability on monochrome electronic ink sc
 - **Wi-Fi Direct Upload**: Delivers EPUBs straight to the reader via CrossPoint's HTTP file management API.
 - **Incremental Deduplication**: Tracks synced article URLs and hashes in an embedded SQLite database (`sync_history.db`). Only delivers genuinely new articles, conserving battery and storage.
 - **Preview and Pick (Selective Sync)**: Review freshly fetched articles (with a body excerpt) before syncing, send only the stories you want, or **Build EPUB only** to check fonts/theme/cover without sending or recording history.
+- **OPML Subscription Import and Export**: Review and select standard RSS/Atom feeds when moving subscriptions from another reader. Imported feeds start disabled.
 - **Multi-Device Support**: Configure multiple XTEINK X3/X4 readers. In per-device history mode, each generated EPUB contains only the articles missing from its target device, preventing cross-device duplicate delivery.
 
 ### 4. Calibre Library Integration & Direct File Transfer
@@ -163,10 +164,11 @@ Engineered specifically for superior readability on monochrome electronic ink sc
 Manage files on the XTEINK reader directly from your desktop when in `File Transfer` mode:
 - **SD Card Browser**: Explore folders, inspect file sizes, and review stored books on the device.
 - **File Operations**: Upload new files, download books back to PC, rename, move between directories, and delete files.
-- **Automated Old News Cleanup**: Batch scan and remove outdated daily news EPUBs older than a configurable number of days.
+- **Old News Cleanup**: Scan for outdated daily news EPUBs in the Device Files tab and confirm which files to remove.
 
 ### 6. Automated Scheduler & Cloud Shared Data Folder
-- **Scheduled Background Delivery**: Integrates with Windows Task Scheduler (or cron/launchd) to wake up and wirelessly sync reading materials at a set time (e.g., 7:00 AM daily).
+- **Scheduled Background Delivery**: Registers a daily run with Windows Task Scheduler, cron, or launchd. Keep the PC available and the reader in file-transfer mode at the scheduled time. WebSync does not configure Windows to wake the PC.
+- **Recent Full Sync Result**: See the last outcome after reopening WebSync. On Windows, refresh the schedule card to check the operating system's task state and daily time.
 - **Cloud Shared Data Folder (OneDrive / Google Drive / Dropbox)**:
   - Synchronize subscription configurations (`sites.json`) and delivery history (`synced_posts.json`) via a cloud storage directory.
   - Switch between desktop and laptop without receiving duplicate articles or losing feed settings. In per-device history, every PC's **primary reader** is treated as the same physical reader even when each PC stores a different address (e.g. a DHCP IP on one PC and `crosspoint.local` on another), so only new articles are sent. Additional readers are matched by the same configured address. Update every PC to v1.2.5+ and open the app once on each. Empty, truncated, malformed, or schema-invalid cloud files are rejected and never overwrite the shared copy.

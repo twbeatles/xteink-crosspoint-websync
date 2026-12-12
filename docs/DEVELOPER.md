@@ -255,7 +255,7 @@ Follow the repository guidance in [CONTRIBUTING.md](../CONTRIBUTING.md) and this
 
 ### 배포 절차 (GitHub Actions)
 1. `websync/__init__.py`의 `__version__ = "X.Y.Z"`와 `docs/releases/vX.Y.Z.md` 릴리즈 노트를 업데이트하고 `main`에 커밋·푸시합니다. 릴리즈 워크플로는 같은 이름의 노트 파일을 사용합니다.
-2. `main`의 두 CI 작업이 성공한 뒤 Git 태그 생성 및 푸시:
+2. `main`의 Tests 워크플로에서 Linux·Windows·macOS 작업이 성공한 뒤 Git 태그를 생성해 푸시합니다.
    ```bash
    git tag vX.Y.Z
    git push origin vX.Y.Z
@@ -318,6 +318,9 @@ Follow the repository guidance in [CONTRIBUTING.md](../CONTRIBUTING.md) and this
 - CI는 기존 Linux 전체·Windows 계약에 macOS/Python 3.10 전체+optional 패키지 작업을 추가한다. `WEBSYNC_NATIVE_SCHEDULER=1`은 UUID 임시 label·임시 plist·합성 스크립트만 쓰는 launchd 등록/변경/해제 테스트를 켠다. 일반 로컬 실행은 skip한다. CI 설정 추가와 실제 원격 실행 성공은 별개의 검증이다.
 
 ### 장기 실행·보존량 점검
+
+- `last_sync_result.json`은 설치별 최신 전체 동기화 요약 한 건이다. 전체 실행의 종료 결과만 덮어쓰며 공유 백업과 전송 이력에 포함되지 않는다. `/api/status`의 인증된 응답은 `recent_sync`에 이 요약을 제공한다. 서비스 초기화 전에 끝난 CLI 오류는 기존 종료 코드로 확인한다.
+- 뉴스 EPUB 수동 재전송은 `experimental_news_retry`를 켠 테스트 설치에서 검증한다. `news_retry_jobs.json`은 실패 기기와 기존 EPUB을 연결하는 로컬 기록이다. 모의 서버로 성공 기기 제외, 재시작 복구, 원격 파일이 남은 응답 유실, 로컬 파일 변경 및 백업 push 실패를 검증한다. 실기기 동일 경로 동작은 별도 확인 대상이다.
 
 `python scripts/storage_report.py --root <앱 폴더>`를 실행하면 기본 output의 EPUB, logs, SQLite 본체/WAL/SHM, `.websync-replicas`의 파일 수·크기만 출력한다. 공유 폴더에도 별도로 실행할 수 있다. 내용·키·기사 본문은 읽지 않고 파일을 삭제하지 않는다. 사용자 지정 output 폴더는 별도로 점검한다. `WatchRetryQueue.get_stats()`는 pending·finished 캐시 개수의 스냅샷을 제공한다.
 

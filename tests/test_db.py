@@ -357,3 +357,25 @@ def test_resend_uses_utc_timestamp_and_rejects_older_tombstone():
         assert db.is_synced_for_device(url, device)
     finally:
         _cleanup_db(db, path)
+def test_batch_history_matches_alias_global_and_legacy_rules(tmp_path):
+    db = SyncHistoryDb(str(tmp_path / "test.db"))
+    alias_groups = [["new-a", "old-a"], ["new-b", "old-b"]]
+    targets = [group[0] for group in alias_groups]
+    urls = [f"https://example.test/{i}" for i in range(503)]
+    db.mark_synced_many([
+        {"url": urls[0], "site_name": "Site", "title": "Title", "device_ip": "old-a"},
+        {"url": urls[0], "site_name": "Site", "title": "Title", "device_ip": "new-b"},
+        {"url": urls[1], "site_name": "Site", "title": "Title", "device_ip": "old-a"},
+        {"url": urls[-1], "site_name": "Site", "title": "Title", "device_ip": "*"},
+    ])
+    per_device = db.needs_sync_many(urls, targets, key_aliases=alias_groups)
+    assert per_device == set(urls[1:])
+    global_urls = db.needs_sync_many(urls, targets, history_mode="global_url")
+    assert global_urls == set(urls[2:-1])
+    for url in (urls[0], urls[1], urls[2], urls[-1]):
+        assert (url in per_device) == db.needs_sync(url, targets, key_aliases=alias_groups)
+    for_device, any_device = db.history_checks(urls)
+    assert for_device(urls[0], "old-a")
+    assert not for_device(urls[0], "new-a")
+    assert any_device(urls[-1])
+    assert not any_device(urls[2])

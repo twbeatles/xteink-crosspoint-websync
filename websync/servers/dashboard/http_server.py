@@ -27,6 +27,7 @@ class DashboardHTTPServer(
         get_status_callback: Optional[Callable[[], dict]],
         allow_lan: bool = False,
         cancel_callback: Optional[Callable[[], bool]] = None,
+        get_recent_sync_callback: Optional[Callable[[], dict]] = None,
     ):
         self.api_token = api_token or ""
         self.sync_callback = sync_callback
@@ -35,6 +36,7 @@ class DashboardHTTPServer(
         self.get_status_callback = get_status_callback
         self.allow_lan = allow_lan
         self.cancel_callback = cancel_callback
+        self.get_recent_sync_callback = get_recent_sync_callback
         self._init_inflight_tracking()
         super().__init__(server_address, DashboardHandler)
 

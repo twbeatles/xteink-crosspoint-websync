@@ -199,7 +199,7 @@ def main():
 
         if args.sync:
             print(t("cli.sync_start", now=datetime.now()))
-            success = service.run_sync_pipeline()
+            success = service.run_sync_pipeline(origin="cli")
             print(t("cli.sync_end", now=datetime.now(), result=success))
             sys.exit(0 if success else 1)
         else:

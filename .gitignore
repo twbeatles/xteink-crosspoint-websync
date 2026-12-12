@@ -19,6 +19,10 @@ output/
 
 # Local DB & Logs
 sync_history.db
+last_sync_result.json
+last_sync_result.json.*.tmp
+news_retry_jobs.json
+news_retry_jobs.json.*.tmp
 *.db
 *.db-journal
 *.db-wal

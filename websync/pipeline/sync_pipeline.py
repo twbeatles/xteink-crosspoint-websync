@@ -208,18 +208,13 @@ def run_sync_pipeline_locked(
                 art.update(source_metadata(site))
                 art["_source_name"] = name
 
-            new_articles = []
-            for art in articles:
-                url = art.get("url")
-                if not url:
-                    continue
-                if db.needs_sync(
-                    url,
-                    target_history_keys,
-                    history_mode=history_mode,
-                    key_aliases=key_aliases,
-                ):
-                    new_articles.append(art)
+            pending_urls = db.needs_sync_many(
+                (art.get("url") for art in articles),
+                target_history_keys,
+                history_mode=history_mode,
+                key_aliases=key_aliases,
+            )
+            new_articles = [art for art in articles if art.get("url") in pending_urls]
 
             skipped = len(articles) - len(new_articles)
             if skipped:
@@ -261,8 +256,7 @@ def run_sync_pipeline_locked(
                 # 기존 방식: 사이트별 개별 빌드 및 전송
                 # 이번 배치 중 하나라도 미전송인 기기만 업로드 대상
                 upload_batches = group_articles_by_pending_targets(
-                    db.is_synced_for_device,
-                    db.is_synced,
+                    *db.history_checks((a.get("url") or "").strip() for a in new_articles),
                     new_articles,
                     upload_targets,
                     history_mode=history_mode,
@@ -305,13 +299,25 @@ def run_sync_pipeline_locked(
                         batch_results,
                         batch_articles,
                         site_name=name,
-                        is_synced_for_device=db.is_synced_for_device,
+                        is_synced_for_device=db.history_checks(
+                            (a.get("url") or "").strip() for a in batch_articles
+                        )[0],
                         ip_to_history_key=ip_hist_map,
                     )
                     if mark_batch:
                         db.mark_synced_many(mark_batch)
                         if state is not None:
                             state["marked"] += len(mark_batch)
+                    if config.get("experimental_news_retry"):
+                        service.remember_failed_news_epub(
+                            epub_path,
+                            [
+                                (art["url"], art.get("site_name") or name, art.get("title") or "")
+                                for art in batch_articles
+                            ],
+                            batch_ips, batch_results, upload_targets, uploader.remote_dir,
+                            history_mode,
+                        )
                 for ip, ok in upload_results.items():
                     status = "✅" if ok else "❌"
                     detail = ""
@@ -391,8 +397,7 @@ def run_sync_pipeline_locked(
                     digest_flat.append(item)
 
             upload_batches = group_articles_by_pending_targets(
-                db.is_synced_for_device,
-                db.is_synced,
+                *db.history_checks((a.get("url") or "").strip() for a in digest_flat),
                 digest_flat,
                 upload_targets,
                 history_mode=history_mode,
@@ -445,13 +450,20 @@ def run_sync_pipeline_locked(
                     mark_batch = collect_mark_entries_from_triples(
                         batch_results,
                         batch_triples,
-                        is_synced_for_device=db.is_synced_for_device,
+                        is_synced_for_device=db.history_checks(
+                            url.strip() for url, _, _ in batch_triples
+                        )[0],
                         ip_to_history_key=ip_hist_map,
                     )
                     if mark_batch:
                         db.mark_synced_many(mark_batch)
                         if state is not None:
                             state["marked"] += len(mark_batch)
+                    if config.get("experimental_news_retry"):
+                        service.remember_failed_news_epub(
+                            epub_path, batch_triples, batch_ips, batch_results,
+                            upload_targets, uploader.remote_dir, history_mode,
+                        )
                 for ip, ok in upload_results.items():
                     status = "✅" if ok else "❌"
                     detail = ""

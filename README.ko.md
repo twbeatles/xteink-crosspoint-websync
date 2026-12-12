@@ -149,6 +149,8 @@ python x3_websync.py --smoke
 - **깔끔한 본문 정제 및 표지 자동 생성**: 불필요한 광고, 공유 버튼, 스크립트 태그를 완벽히 제거하며, 도서 표지(Cover Image) 자동 생성 지원.
 
 ### 3. 스마트 무선 동기화 & 증분 업데이트
+
+- **OPML 구독 목록 가져오기·내보내기**: 다른 RSS 리더의 구독을 검토하고 원하는 피드만 추가합니다. 가져온 피드는 사용자가 켤 때까지 동기화 대상에서 빠집니다.
 - **Wi-Fi 다이렉트 전송**: 케이블을 꽂을 필요 없이 CrossPoint의 HTTP API를 통해 기기로 전자책을 무선 전송합니다.
 - **스마트 증분 동기화 (중복 전송 방지)**: SQLite 데이터베이스(`sync_history.db`)를 이용해 이미 기기에 전송한 글의 URL과 해시를 추적합니다. 기기별 이력 모드에서는 각 리더기에 없는 글만 EPUB으로 묶어 전송하므로 여러 기기 사이의 중복 전송도 줄입니다.
 - **미리보고 골라 보내기 (선택 동기화)**: 전체 동기화 전, 새로 수집된 글 목록과 본문 일부를 미리 보고 원하는 기사만 골라 전송할 수 있습니다. **EPUB만 만들기**로 전송·이력 기록 없이 글꼴·테마·표지를 먼저 확인할 수도 있습니다.
@@ -166,7 +168,8 @@ python x3_websync.py --smoke
 - **오래된 뉴스 자동 정리(Cleanup)**: 보름이나 한 달이 지난 옛날 뉴스 EPUB 파일을 버튼 하나로 일괄 탐색하고 정리할 수 있습니다.
 
 ### 6. 자동화 스케줄러 & 클라우드 데이터 동기화
-- **일간 정시 자동 동기화**: Windows 작업 스케줄러(Task Scheduler) 또는 macOS/Linux 스케줄러와 연동하여, 매일 아침 출근/등교 전 지정한 시간에 PC가 자동으로 최신 뉴스를 수집해 단말기로 쏴줍니다.
+- **일간 정시 자동 동기화**: Windows 작업 스케줄러, macOS launchd, Linux cron에 일간 작업을 등록합니다. 예약 시각에 PC를 사용할 수 있어야 하며 기기는 파일 전송 모드여야 합니다. WebSync는 Windows 절전 해제를 설정하지 않습니다.
+- **최근 전체 동기화 결과**: 앱을 다시 열어도 마지막 실행 결과를 확인할 수 있습니다. Windows에서는 예약 카드에서 OS 작업 상태와 일간 시각을 조회할 수 있습니다.
 - **공유 데이터 폴더 지원 (OneDrive / Google Drive / Dropbox)**:
   - 데스크톱과 노트북 등 여러 대의 PC를 오가며 사용하는 경우, 구독 사이트 목록(`sites.json`)과 전송 이력(`synced_posts.json`)을 클라우드 동기화 폴더에 정본으로 보관할 수 있습니다.
   - PC가 바뀌어도 이미 읽은 글이 중복 전송되지 않으며, 구독 설정이 유지됩니다. 기기별 이력에서 각 PC의 **기본 기기**는 PC마다 주소가 달라도(한 PC는 DHCP IP, 다른 PC는 `crosspoint.local` 등) 같은 리더기로 보고 새 글만 보냅니다. 추가 기기는 같은 주소로 등록했을 때 같은 리더기로 봅니다. 모든 PC를 v1.2.5 이상으로 올리고 한 번씩 실행하세요. 비어 있거나 잘린·손상된 공유 JSON은 오류로 중단하고 기존 공유 파일을 덮어쓰지 않습니다.
@@ -268,7 +271,7 @@ python x3_websync.py --smoke
 - 테스트는 import 전 임시 저장 경로를 사용하고 실제 사용자 파일 접근을 차단합니다. 이 보호는 Python I/O 경계이며 OS sandbox가 아닙니다.
 - EPUB만 만들기도 같은 파이프라인 락을 사용합니다. googletrans 지원 범위는 >=4.0.2,<5이며 async API를 await하고 client를 정리합니다.
 - frozen 검증은 python scripts/verify_isolated_build.py로 사용자 데이터·dist를 사용하지 않고 수행합니다.
-- 2026-10-13 당시 Linux/Windows/macOS × Python 3.10/3.15 계약 CI, optional translation 및 frozen smoke가 성공했습니다. 현재 일반 CI는 Linux 전체 테스트와 Windows 핵심 계약 2개 작업이며 frozen 검사는 릴리즈에서 수행합니다.
+- 2026-10-13 당시 Linux/Windows/macOS × Python 3.10/3.15 계약 CI, optional translation 및 frozen smoke가 성공했습니다. 현재 일반 CI에서는 Linux 전체 테스트, Windows 핵심 계약, macOS 전체 테스트와 선택 기능을 검증합니다. Windows 실행 파일 검사는 릴리스에서 수행합니다.
 
 ## 감사 후속 수정 (2026-10-15)
 

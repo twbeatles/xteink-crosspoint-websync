@@ -1,17 +1,23 @@
 import logging
+import os
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from websync.backup.service import BackupSyncService
+from websync.backup.atomic_io import read_json_safe, write_json_atomic
+from websync.backup.portable_cfg import get_portable_cfg
+from websync.backup.service import BackupSyncError, BackupSyncService
 from websync.config.manager import ConfigManager
 from websync.core.logger import get_logger
+from websync.core.paths import PROJECT_ROOT
 from websync.core.process_lock import ProcessFileLock
 from websync.db.history import SyncHistoryDb
 from websync.epub.builder import EpubBuilder
 from websync.i18n import t
 from websync.pipeline.article_keys import article_sync_key
 from websync.pipeline.epub_only import build_selected_epubs as run_build_selected_epubs
+from websync.pipeline.news_retry import NewsRetryStore
 from websync.pipeline.preview import preview_articles as run_preview_articles
 from websync.pipeline.selected_sync import (
     sync_selected_articles as run_sync_selected_articles,
@@ -20,11 +26,16 @@ from websync.pipeline.statuses import (
     BACKUP_PULL_FAILED,
     BACKUP_PUSH_FAILED,
     CANCELLED,
+    COMPLETED,
     FAILED,
+    PIPELINE_STATUSES,
     RUNNING,
 )
 from websync.pipeline.sync_pipeline import run_sync_pipeline_locked
 from websync.upload.uploader import X3Uploader
+
+_SYNC_COUNTERS = ("site_count", "site_errors", "success_count", "partial_count")
+_SYNC_ORIGINS = ("desktop", "cli", "dashboard")
 
 
 class SyncService:
@@ -50,6 +61,13 @@ class SyncService:
         process lock, sidecar root and output directory in their sandbox.
         """
         self.config_manager = config_manager
+        config_path = getattr(config_manager, "config_path", None)
+        local_root = sidecar_root or (
+            os.path.dirname(config_path) if isinstance(config_path, (str, os.PathLike))
+            else PROJECT_ROOT
+        )
+        self._recent_sync_path = os.path.join(local_root, "last_sync_result.json")
+        self._news_retry = NewsRetryStore(os.path.join(local_root, "news_retry_jobs.json"))
         self._sidecar_root = sidecar_root
         self._output_dir = output_dir
         if process_lock is not None:
@@ -120,6 +138,64 @@ class SyncService:
     def get_last_pipeline_result(self) -> dict:
         with self._result_lock:
             return dict(self._last_pipeline_result)
+
+    def get_recent_sync_result(self) -> dict:
+        """Read the last accepted full sync, including runs from another process."""
+        result = read_json_safe(self._recent_sync_path)
+        if not isinstance(result, dict) or result.get("version") != 1:
+            return {}
+        status, origin = result.get("status"), result.get("origin")
+        if not isinstance(status, str) or status not in PIPELINE_STATUSES - {RUNNING}:
+            return {}
+        if origin not in _SYNC_ORIGINS:
+            return {}
+        try:
+            times = {
+                key: datetime.fromisoformat(result[key]).astimezone(timezone.utc).isoformat()
+                for key in ("started_at", "finished_at")
+            }
+        except (KeyError, ValueError, TypeError, OSError, OverflowError):
+            return {}
+        return {
+            **times,
+            "origin": origin,
+            "status": status,
+            "success": result.get("success") is True,
+            "partial": result.get("partial") is True,
+            **{
+                key: result[key]
+                for key in _SYNC_COUNTERS
+                if type(result.get(key)) is int and result[key] >= 0
+            },
+        }
+
+    def _save_recent_sync_result(self, origin: str, started_at: str) -> None:
+        result = self.get_last_pipeline_result()
+        status = result.get("status")
+        if not isinstance(status, str) or status not in PIPELINE_STATUSES - {RUNNING}:
+            return
+        summary = {
+            "version": 1,
+            "origin": origin,
+            "started_at": started_at,
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "status": status,
+            "success": result.get("success") is True,
+            "partial": bool(
+                result.get("partial_count")
+                or result.get("digest_partial")
+                or (
+                    (result.get("digest_success") or result.get("success_count"))
+                    and result.get("site_errors")
+                )
+                or 0 < result.get("success_count", 0) < result.get("actual_work_sites", 0)
+            ),
+            **{key: result[key] for key in _SYNC_COUNTERS if key in result},
+        }
+        try:
+            write_json_atomic(self._recent_sync_path, summary)
+        except OSError as error:
+            self.logger.warning(t("pipeline.recent_save_failed", error=error))
 
     def set_last_pipeline_result(self, result: dict) -> None:
         """마지막 파이프라인 결과를 스레드 안전하게 교체 (내부 복사본 보관).
@@ -443,9 +519,8 @@ class SyncService:
 
         def _run():
             try:
-                self._run_pipeline_body(log_callback, progress_callback)
+                self._execute_full_sync("dashboard", log_callback, progress_callback)
             except Exception as e:
-                self.record_job_failure(e)
                 self.logger.exception(t("pipeline.bg_sync_fail_log", error=e))
                 if log_callback:
                     try:
@@ -469,6 +544,8 @@ class SyncService:
         self,
         log_callback: Optional[Callable[[str], None]] = None,
         progress_callback: Optional[Callable[[int, int], None]] = None,
+        *,
+        origin: str = "desktop",
     ) -> bool:
         """
         동기화 파이프라인 실행 (호출 스레드에서 동기 실행).
@@ -479,12 +556,20 @@ class SyncService:
             return False
 
         try:
-            return self._run_pipeline_body(log_callback, progress_callback)
-        except Exception as error:
-            self.record_job_failure(error)
-            raise
+            return self._execute_full_sync(origin, log_callback, progress_callback)
         finally:
             self._release_pipeline_locks()
+
+    def _execute_full_sync(self, origin: str, log_callback, progress_callback) -> bool:
+        started_at = datetime.now(timezone.utc).isoformat()
+        try:
+            ok = self._run_pipeline_body(log_callback, progress_callback)
+        except Exception as error:
+            self.record_job_failure(error)
+            self._save_recent_sync_result(origin, started_at)
+            raise
+        self._save_recent_sync_result(origin, started_at)
+        return ok
 
     def _run_sync_pipeline_locked(
         self,
@@ -494,12 +579,70 @@ class SyncService:
     ) -> bool:
         return run_sync_pipeline_locked(self, log_callback, progress_callback, state)
 
+    def remember_failed_news_epub(
+        self, path, articles, batch_ips, result, targets, remote_dir, history_mode
+    ) -> None:
+        failed = [
+            target for target in targets
+            if target["ip"] in batch_ips and result.get(target["ip"]) is not True
+        ]
+        try:
+            self._news_retry.remember(path, articles, failed, remote_dir, history_mode)
+        except (OSError, ValueError) as error:
+            self.logger.warning(t("pipeline.news_retry_save_failed", error=error))
+
+    def retry_news_epubs(self, log_callback=None) -> dict | None:
+        if not self._try_acquire_pipeline_locks(log_callback):
+            return None
+        try:
+            self._reload_config()
+            if not self.config.get("experimental_news_retry"):
+                raise ValueError(t("pipeline.news_retry_disabled"))
+            pull = self.maybe_backup_pull(log_callback=log_callback)
+            if pull.get("ok") is False:
+                raise BackupSyncError(pull.get("message") or t("pipeline.news_retry_pull_failed"))
+            self._reload_config()
+            if not self.config.get("experimental_news_retry"):
+                raise ValueError(t("pipeline.news_retry_disabled"))
+            mode = get_portable_cfg(self.config).get("history_mode", "per_device")
+            try:
+                summary = self._news_retry.retry(self, mode)
+            except Exception:
+                try:
+                    self.maybe_backup_push(log_callback=log_callback)
+                except Exception as error:
+                    self.logger.warning(t("pipeline.backup.flush_fail", error=error))
+                raise
+            cancelled = self.is_cancel_requested()
+            self.set_last_pipeline_result({
+                "status": CANCELLED if cancelled else COMPLETED,
+                "success": not summary["blocked"] and not cancelled,
+            })
+            ok = self._push_after_full_sync(
+                not summary["blocked"] and not cancelled, log_callback
+            )
+            result = self.get_last_pipeline_result()
+            return {
+                **summary, "success": ok, "cancelled": cancelled,
+                "backup_failed": result["status"] == BACKUP_PUSH_FAILED
+                or "backup_push" in result or "message" in result,
+            }
+        except Exception as error:
+            self.record_job_failure(error)
+            raise
+        finally:
+            self._release_pipeline_locks()
+
     def preview_articles(
         self,
         log_callback: Optional[Callable[[str], None]] = None,
         progress_callback: Optional[Callable[[int, int], None]] = None,
+        *,
+        result_callback: Callable[[dict], None] | None = None,
     ) -> list[dict]:
-        return run_preview_articles(self, log_callback, progress_callback)
+        return run_preview_articles(
+            self, log_callback, progress_callback, result_callback=result_callback
+        )
 
     def sync_selected_articles(
         self,

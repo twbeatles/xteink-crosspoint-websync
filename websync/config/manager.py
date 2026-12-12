@@ -64,6 +64,7 @@ class ConfigManager:
         "line_height": 1.7,
         "epub_cover": True,
         "epub_merge_mode": "per_site",
+        "experimental_news_retry": False,
         "epub_theme": "default",
         "epub_custom_css": "",
         "sites": [
@@ -415,7 +416,7 @@ class ConfigManager:
                     )
             self._save_config_unlocked(config_data, bump_revision=True)
 
-    def update_config(self, mutator) -> dict:
+    def update_config(self, mutator, *, skip_unchanged: bool = False) -> dict:
         """디스크 최신본을 읽어 mutator(config) 적용 후 저장 (RMW 안전).
 
         mutator: Callable[[dict], None]
@@ -423,7 +424,10 @@ class ConfigManager:
         """
         with self._lock, self._process_guard(ConfigSaveError):
             config = self._read_raw_unlocked()
+            before = copy.deepcopy(config) if skip_unchanged else None
             mutator(config)
+            if skip_unchanged and config == before:
+                return config
             self._save_config_unlocked(config, bump_revision=True)
             log_validation_warnings(config)
             return config
@@ -532,7 +536,10 @@ class ConfigManager:
         imported_sites = import_data.get("sites", [])
         if not isinstance(imported_sites, list):
             raise ConfigLoadError(t("config.import_format"))
+        return self.merge_imported_sites(imported_sites)
 
+    def merge_imported_sites(self, imported_sites: list[dict], *, skip_unchanged=False) -> list[dict]:
+        """Validate candidates first and merge against the latest settings under lock."""
         # 임포트 후보를 미리 정규화 (mutator 밖)
         for index, site in enumerate(imported_sites):
             issues = validate_site_issues(site)
@@ -593,5 +600,5 @@ class ConfigManager:
                 ]
                 apply_portable_cfg(config, portable)
 
-        self.update_config(_mutator)
+        self.update_config(_mutator, skip_unchanged=skip_unchanged)
         return added_holder

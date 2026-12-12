@@ -1,8 +1,11 @@
+import csv
 import os
 import shlex
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import PureWindowsPath
+from xml.etree import ElementTree
 
 from websync.i18n import t
 
@@ -418,26 +421,75 @@ class SchedulerManager:
                 print(t("scheduler.linux_unregister_failed", error=e))
                 return self._fail("crontab", error=e)
 
-    def get_task_status(self) -> str:
-        """스케줄 작업이 등록되어 있는지 상태 문자열 반환"""
-        if sys.platform == "win32":
-            cmd = ["schtasks", "/query", "/tn", self.TASK_NAME, "/fo", "csv"]
-            try:
-                result = subprocess.run(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+    def get_windows_task_details(self) -> tuple[str, str | None]:
+        """Return a task state and its local daily time when comparably configured."""
+        namespace = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
+        try:
+            task_name = f"\\{self.TASK_NAME}"
+            result = subprocess.run(
+                ["schtasks", "/query", "/tn", task_name, "/xml", "/hresult"],
+                capture_output=True,
+                timeout=3,
+            )
+            if result.returncode != 0:
+                if result.returncode & 0xFFFFFFFF == 0x80070002:
+                    return "not_registered", None
+                tasks = subprocess.run(
+                    ["schtasks", "/query", "/fo", "csv", "/nh"],
+                    capture_output=True,
                     text=True,
                     encoding=_windows_console_encoding(),
                     errors="replace",
+                    timeout=3,
                 )
-                return (
-                    t("scheduler.registered_waiting")
-                    if result.returncode == 0
-                    else t("scheduler.not_registered")
+                if tasks.returncode != 0:
+                    return "status_unknown", None
+                expected_name = task_name.casefold()
+                present = any(
+                    row and row[0].casefold() == expected_name
+                    for row in csv.reader(tasks.stdout.splitlines())
                 )
-            except Exception:
-                return t("scheduler.status_unknown")
+                if present or not tasks.stdout.strip():
+                    return "status_unknown", None
+                return "not_registered", None
+            task = ElementTree.fromstring(result.stdout)
+            if task.tag != f"{namespace}Task":
+                return "status_unknown", None
+            task_enabled = task.findtext(f"{namespace}Settings/{namespace}Enabled", "true")
+            if task_enabled.strip().lower() in ("false", "0"):
+                return "disabled", None
+            triggers = task.findall(f"{namespace}Triggers/*")
+            if len(triggers) != 1 or triggers[0].tag != f"{namespace}CalendarTrigger":
+                return "registered_other_trigger", None
+            trigger = triggers[0]
+            trigger_enabled = trigger.findtext(f"{namespace}Enabled", "true")
+            if trigger_enabled.strip().lower() in ("false", "0"):
+                return "disabled", None
+            interval = trigger.findtext(
+                f"{namespace}ScheduleByDay/{namespace}DaysInterval", ""
+            ).strip()
+            delay = trigger.findtext(f"{namespace}RandomDelay", "PT0S").strip()
+            if (
+                interval != "1"
+                or trigger.find(f"{namespace}Repetition") is not None
+                or trigger.find(f"{namespace}EndBoundary") is not None
+                or delay != "PT0S"
+            ):
+                return "registered_other_trigger", None
+            boundary = datetime.fromisoformat(
+                trigger.findtext(f"{namespace}StartBoundary", "").replace("Z", "+00:00")
+            )
+            if boundary.tzinfo is not None:
+                return "registered_other_trigger", None
+            return "registered_waiting", boundary.strftime("%H:%M")
+        except (OSError, ValueError, subprocess.SubprocessError, ElementTree.ParseError):
+            return "status_unknown", None
+
+    def get_task_status(self) -> str:
+        """스케줄 작업이 등록되어 있는지 상태 문자열 반환"""
+        if sys.platform == "win32":
+            state, _ = self.get_windows_task_details()
+            return t(f"scheduler.{state}")
         elif sys.platform == "darwin":
             try:
                 loaded = self._macos_job_loaded()

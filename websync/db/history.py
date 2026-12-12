@@ -3,6 +3,7 @@ import os
 import re
 import sqlite3
 import threading
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
@@ -233,6 +234,63 @@ class SyncHistoryDb:
             if k and self.is_synced_for_device(url, k):
                 return True
         return False
+
+    def synced_keys_for_urls(self, urls: Iterable[str | None]) -> dict[str, set[str]]:
+        """Read a bounded-SQL snapshot of the delivery keys for the supplied URLs."""
+        unique = list(dict.fromkeys(url for url in urls if url))
+        keys: dict[str, set[str]] = {}
+        if not unique:
+            return keys
+        with self._db_lock:
+            try:
+                with self._connect() as conn:
+                    conn.execute("BEGIN")
+                    for start in range(0, len(unique), 500):
+                        batch = unique[start : start + 500]
+                        placeholders = ", ".join("?" for _ in batch)
+                        query = f"SELECT url, device_ip FROM synced_posts WHERE url IN ({placeholders})"
+                        for url, device_ip in conn.execute(query, batch):
+                            keys.setdefault(url, set()).add(device_ip)
+            except sqlite3.Error as error:
+                raise SyncHistoryDbError(t("db.query_failed", error=error)) from error
+        return keys
+
+    def needs_sync_many(
+        self,
+        urls: Iterable[str | None],
+        target_ips: list[str],
+        *,
+        history_mode: str = HISTORY_MODE_PER_DEVICE,
+        key_aliases: list[list[str]] | None = None,
+    ) -> set[str]:
+        """Return URLs needing delivery under the same rules as needs_sync."""
+        unique = {url for url in urls if url}
+        synced = self.synced_keys_for_urls(unique)
+        groups = (
+            [{key.strip() for key in group if key.strip()} for group in key_aliases if group]
+            if key_aliases
+            else [{key.strip()} for key in target_ips if key]
+        )
+        if _normalize_history_mode(history_mode) == HISTORY_MODE_GLOBAL_URL or not groups:
+            return unique.difference(synced)
+        return {
+            url for url in unique
+            if not all(group.intersection(synced.get(url, ())) for group in groups)
+        }
+
+    def history_checks(
+        self, urls: Iterable[str | None]
+    ) -> tuple[Callable[[str, str], bool], Callable[[str], bool]]:
+        """Return device and global checks backed by the same batch snapshot."""
+        synced = self.synced_keys_for_urls(urls)
+
+        def device_synced(url: str, key: str) -> bool:
+            return key in synced.get(url, ())
+
+        def url_synced(url: str) -> bool:
+            return url in synced
+
+        return device_synced, url_synced
 
     def needs_sync(
         self,

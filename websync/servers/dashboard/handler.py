@@ -138,6 +138,8 @@ class DashboardHandler(GracefulHTTPHandler):
                 status["running"] = self._ctx.pipeline_busy_callback()
             if self._ctx.get_status_callback:
                 status["last_result"] = self._ctx.get_status_callback()
+            if self._ctx.get_recent_sync_callback:
+                status["recent_sync"] = self._ctx.get_recent_sync_callback()
             self._send_json(200, status)
         else:
             self.send_error(404)
