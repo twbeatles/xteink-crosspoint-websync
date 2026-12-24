@@ -1253,7 +1253,8 @@
   },
   "pipeline": {
     "opml_select_all": "Select all",
-    "news_retry_invalid": "The saved news retry list is damaged.",
+    "news_retry_quarantined": "Quarantined the damaged news retry list to {path} and started fresh.",
+    "news_retry_quarantine_failed": "Could not quarantine the damaged news retry list ({error})",
     "news_retry_save_failed": "Could not keep a news EPUB for retry ({error})",
     "news_retry_disabled": "Experimental news retry is disabled.",
     "news_retry_pull_failed": "Could not check shared delivery history.",
@@ -1265,6 +1266,7 @@
     "news_retry_busy": "Another job is running.",
     "opml_review": "Review OPML subscriptions",
     "opml_review_summary": "Select the feeds to add. They will start disabled. {duplicates} duplicate(s), {invalid} unsupported or invalid item(s) skipped.",
+    "opml_case_variants": "{count} of them differ only by URL letter case and were skipped as the existing source.",
     "opml_group": "OPML group",
     "opml_feed": "Feed address",
     "opml_add": "Add selected feeds",

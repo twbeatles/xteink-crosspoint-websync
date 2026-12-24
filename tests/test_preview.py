@@ -116,3 +116,26 @@ def test_preview_picker_preserves_usable_results_only(status, expected, opens_pi
             assert panel._preview_data == []
     assert bool(picker.called) is opens_picker
     assert panel.app._set_status.call_args.args[-1] == expected
+
+
+def test_preview_uses_shared_uploader_construction():
+    """ISSUE-006: 미리보기가 본 파이프라인과 같은 업로더 구성을 쓴다."""
+    svc = _make_preview_svc(_sites(), [False, False, False])
+    scraper = MagicMock()
+    scraper.fetch_articles.return_value = [
+        {"title": "A1", "url": "https://a.example/1", "content": "<p>a</p>"}
+    ]
+    from websync.pipeline.service import build_uploader_from_config
+
+    with (
+        patch("websync.pipeline.preview.ScraperFactory") as factory,
+        patch(
+            "websync.pipeline.service.build_uploader_from_config",
+            wraps=build_uploader_from_config,
+        ) as helper,
+    ):
+        factory.get_scraper.return_value = scraper
+        articles = preview_articles(svc)
+    assert helper.call_count == 1
+    assert helper.call_args.args[0] is svc.config_manager.load_config.return_value
+    assert [a["title"] for a in articles] == ["A1", "A1"]

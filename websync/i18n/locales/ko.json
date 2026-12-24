@@ -1253,7 +1253,8 @@
   },
   "pipeline": {
     "opml_select_all": "모두 선택",
-    "news_retry_invalid": "저장된 뉴스 재전송 목록이 손상됐습니다.",
+    "news_retry_quarantined": "손상된 뉴스 재전송 목록을 {path}(으)로 보존하고 새로 시작합니다.",
+    "news_retry_quarantine_failed": "손상된 뉴스 재전송 목록을 보존하지 못했습니다 ({error})",
     "news_retry_save_failed": "뉴스 EPUB을 재전송 목록에 보관하지 못했습니다 ({error})",
     "news_retry_disabled": "실험용 뉴스 재전송 기능이 꺼져 있습니다.",
     "news_retry_pull_failed": "공유 전송 이력을 확인할 수 없습니다.",
@@ -1265,6 +1266,7 @@
     "news_retry_busy": "다른 작업이 진행 중입니다.",
     "opml_review": "OPML 구독 목록 검토",
     "opml_review_summary": "추가할 피드를 고르세요. 새 소스는 꺼진 상태로 추가됩니다. 중복 {duplicates}개, 지원하지 않거나 주소가 잘못된 항목 {invalid}개를 건너뛰었습니다.",
+    "opml_case_variants": "그중 {count}개는 주소 대소문자만 달라 기존 소스와 같은 것으로 보고 건너뜁니다.",
     "opml_group": "OPML 그룹",
     "opml_feed": "피드 주소",
     "opml_add": "선택한 피드 추가",

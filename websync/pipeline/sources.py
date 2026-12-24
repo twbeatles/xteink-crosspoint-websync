@@ -13,6 +13,10 @@ from websync.i18n import t
 
 
 def source_id(site: dict) -> str:
+    # Identity hashes the raw URL (case-sensitive). Shared-settings layers
+    # (OPML import dedupe, merge_imported_sites, backup merge_sites) collide
+    # case-insensitively on purpose, so a URL that differs only by letter case
+    # is treated as the existing site everywhere. See classify_import_rows.
     url = (site.get("url") or "").strip()
     return "source_" + hashlib.sha256(url.encode("utf-8")).hexdigest()
 

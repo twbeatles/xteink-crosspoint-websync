@@ -20,7 +20,6 @@ from websync.pipeline.statuses import (
 )
 from websync.scrapers import ScraperFactory
 from websync.scrapers.base import is_allowed_fetch_url
-from websync.upload.uploader import X3Uploader
 
 
 def preview_articles(
@@ -78,14 +77,10 @@ def preview_articles(
             return []
 
         total_sites = len(enabled_sites)
-        df = config.get("device_files") or {}
-        uploader = X3Uploader(
-            x3_ip=config.get("x3_ip", "crosspoint.local"),
-            devices=config.get("x3_devices", []),
-            remote_dir=df.get("default_upload_path", "/"),
-            primary_device_id=config.get("x3_primary_device_id", "") or "",
-            primary_alias_ids=config.get("x3_primary_device_alias_ids") or [],
-        )
+        # 본 파이프라인과 같은 업로더 구성을 쓴다 (ISSUE-006 — 구성 드리프트 방지).
+        from websync.pipeline.service import build_uploader_from_config
+
+        uploader = build_uploader_from_config(config)
         upload_targets = uploader._build_target_list()
         from websync.backup.portable_cfg import get_portable_cfg
         from websync.upload.device_ids import (

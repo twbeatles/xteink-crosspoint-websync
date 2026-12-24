@@ -282,3 +282,16 @@ def test_recovery_accepts_config_with_only_semantic_warnings(tmp_path):
     loaded = cm.load_config()
     assert loaded["web_dashboard"]["port"] == 80
     assert loaded["sites"][0]["name"] == "legacy"
+
+
+def test_save_rejects_nan_payload_without_touching_disk(tmp_path):
+    """일반 저장도 복구 경로처럼 NaN을 거부한다. 디스크·bak은 그대로 둔다."""
+    import math
+
+    cm = manager(tmp_path)
+    before = snapshots(cm)
+    bad = cm.load_config()
+    bad["experimental_probe"] = {"ratio": math.nan}
+    with pytest.raises(ConfigSaveError):
+        cm.save_config(bad)
+    assert snapshots(cm) == before

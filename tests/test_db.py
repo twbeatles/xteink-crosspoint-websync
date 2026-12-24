@@ -379,3 +379,31 @@ def test_batch_history_matches_alias_global_and_legacy_rules(tmp_path):
     assert not for_device(urls[0], "new-a")
     assert any_device(urls[-1])
     assert not any_device(urls[2])
+
+
+def test_batch_snapshot_matches_single_lookups_over_chunks(tmp_path):
+    """ISSUE-005: 500건 초과 배치 스냅샷이 단건 조회 전수와 일치한다."""
+    db = SyncHistoryDb(str(tmp_path / "test.db"))
+    urls = [f"https://example.test/{i}" for i in range(1200)]
+    db.mark_synced_many([
+        {"url": url, "site_name": "Site", "title": "Title", "device_ip": "dev-a"}
+        for url in urls[::3]
+    ] + [
+        {"url": url, "site_name": "Site", "title": "Title", "device_ip": "dev-b"}
+        for url in urls[1::3]
+    ])
+    targets = ["dev-a", "dev-b"]
+    batched = db.needs_sync_many(urls, targets)
+    for url in urls:
+        assert (url in batched) == db.needs_sync(url, targets)
+    device_synced, url_synced = db.history_checks(urls)
+    for url in urls:
+        assert device_synced(url, "dev-a") == db.is_synced_for_device(url, "dev-a")
+        assert device_synced(url, "dev-b") == db.is_synced_for_device(url, "dev-b")
+        assert url_synced(url) == db.is_synced(url)
+    assert db.synced_keys_for_urls(urls) == {
+        url: keys
+        for url in urls
+        for keys in [{k for k in ("dev-a", "dev-b") if db.is_synced_for_device(url, k)}]
+        if keys
+    }

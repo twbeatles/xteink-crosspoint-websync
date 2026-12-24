@@ -244,7 +244,8 @@ class SyncHistoryDb:
         with self._db_lock:
             try:
                 with self._connect() as conn:
-                    conn.execute("BEGIN")
+                    # 읽기 전용 스냅샷에는 명시적 트랜잭션이 필요 없다 (ISSUE-005).
+                    # _db_lock이 호출 단위 일관성을 보장한다.
                     for start in range(0, len(unique), 500):
                         batch = unique[start : start + 500]
                         placeholders = ", ".join("?" for _ in batch)

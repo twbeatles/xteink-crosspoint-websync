@@ -23,6 +23,24 @@ if TYPE_CHECKING:
     from websync.servers.dashboard.http_server import DashboardHTTPServer
 
 
+def tail_text(path: str, *, max_lines: int = 100, chunk_size: int = 64 * 1024) -> str:
+    """Read at most the last max_lines without loading the whole file.
+
+    The dashboard polls /api/log every few seconds, so a grown daily log must
+    not be read in full on every request (ISSUE-004).
+    """
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        data = b""
+        while size > 0 and data.count(b"\n") <= max_lines:
+            step = min(chunk_size, size)
+            size -= step
+            f.seek(size)
+            data = f.read(step) + data
+    return "\n".join(data.decode("utf-8", errors="replace").splitlines()[-max_lines:])
+
+
 class DashboardHandler(GracefulHTTPHandler):
     timeout = 2
     protocol_version = "HTTP/1.1"
@@ -120,13 +138,9 @@ class DashboardHandler(GracefulHTTPHandler):
                             reverse=True,
                         )
                         try:
-                            with open(
-                                os.path.join(log_dir, matching_files[0]),
-                                "r",
-                                encoding="utf-8",
-                            ) as f:
-                                lines = f.readlines()
-                                log_text = "".join(lines[-100:])
+                            log_text = tail_text(
+                                os.path.join(log_dir, matching_files[0])
+                            )
                         except Exception:
                             pass
             self._send_json(200, {"log": log_text})

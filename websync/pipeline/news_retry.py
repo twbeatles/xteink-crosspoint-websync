@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
+import uuid
 from pathlib import Path
 
-from websync.backup.atomic_io import read_json_checked, write_json_atomic
+from websync.backup.atomic_io import (
+    JsonReadError,
+    read_json_checked,
+    write_json_atomic,
+)
 from websync.i18n import t
 from websync.pipeline.upload_results import collect_mark_entries_from_triples
 from websync.upload.device_client import X3DeviceClient
@@ -15,6 +21,8 @@ from websync.upload.errors import DeviceClientError
 
 MAX_JOBS = 20
 MAX_AGE = 7 * 24 * 60 * 60
+
+logger = logging.getLogger("websync.pipeline.news_retry")
 
 
 def _fingerprint(path: Path) -> str:
@@ -50,16 +58,38 @@ class NewsRetryStore:
         self.path = path
 
     def read(self) -> list[dict]:
-        payload = read_json_checked(self.path)
+        try:
+            payload = read_json_checked(self.path)
+        except JsonReadError as exc:
+            self._quarantine(f"unreadable: {exc}")
+            return []
         if payload is None:
             return []
-        if not isinstance(payload, dict) or payload.get("version") != 1:
-            raise ValueError(t("pipeline.news_retry_invalid"))
-        jobs = payload.get("jobs")
-        if not isinstance(jobs, list) or not all(_valid_job(job) for job in jobs):
-            raise ValueError(t("pipeline.news_retry_invalid"))
+        jobs = payload.get("jobs") if isinstance(payload, dict) else None
+        if (
+            not isinstance(payload, dict)
+            or payload.get("version") != 1
+            or not isinstance(jobs, list)
+            or not all(_valid_job(job) for job in jobs)
+        ):
+            self._quarantine("schema mismatch")
+            return []
         cutoff = int(time.time()) - MAX_AGE
         return [job for job in jobs[-MAX_JOBS:] if job["created"] >= cutoff]
+
+    def _quarantine(self, reason: str) -> None:
+        """Preserve a damaged store beside the original and start fresh.
+
+        The retry job must never fail permanently because of one bad file:
+        keep the evidence for diagnosis and continue with an empty list.
+        """
+        try:
+            src = Path(self.path)
+            dest = src.with_name(f"{src.name}.corrupt.{uuid.uuid4().hex}.json")
+            src.rename(dest)
+            logger.warning(t("pipeline.news_retry_quarantined", path=str(dest)))
+        except OSError as exc:
+            logger.warning(t("pipeline.news_retry_quarantine_failed", error=exc))
 
     def _write(self, jobs: list[dict]) -> None:
         write_json_atomic(self.path, {"version": 1, "jobs": jobs[-MAX_JOBS:]})

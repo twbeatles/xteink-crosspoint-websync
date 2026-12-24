@@ -1,6 +1,6 @@
 # Audit Implementation
 
-최신 후속 기록: [2026-12-11 후속 구현](#2026-12-11-후속-구현). 이전 기록: [2026-11-29](#2026-11-29-후속-구현), [2026-11-05](#2026-11-05-후속-구현), [2026-11-02](#2026-11-02-후속-구현), [2026-10-21](#2026-10-21-후속-구현), [2026-10-15](#2026-10-15-후속-구현). 이전 기록의 CI·릴리즈 결과를 현재 검증 결과로 재사용하지 않는다.
+최신 후속 기록: [2026-12-20 후속 구현](#2026-12-20-후속-구현). 이전 기록: [2026-12-11](#2026-12-11-후속-구현), [2026-11-29](#2026-11-29-후속-구현), [2026-11-05](#2026-11-05-후속-구현), [2026-11-02](#2026-11-02-후속-구현), [2026-10-21](#2026-10-21-후속-구현), [2026-10-15](#2026-10-15-후속-구현). 이전 기록의 CI·릴리즈 결과를 현재 검증 결과로 재사용하지 않는다.
 
 ## 2026-11-05 후속 구현
 
@@ -298,3 +298,29 @@ coverage 실행 시 COVERAGE_FILE을 임시 경로로 지정한다. 사용자 co
 - 관련 영역 재실행: history·백업·가져오기 48 passed, 백업·클라우드·가져오기 40 passed 1 skipped, 파이프라인·GUI 23 passed. `ruff check`·`ruff format --check` clean.
 - 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
 - 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록.
+
+## 2026-12-20 후속 구현
+
+[PROJECT_AUDIT.md](../PROJECT_AUDIT.md) 2026-12-20 감사의 ISSUE-001~006과 제안 5건을 같은 작업트리에서 반영했다.
+
+### 감사 권고 대조표
+
+| 권고 | 상태 | 변경·회귀 테스트 |
+|---|---|---|
+| ISSUE-001: 손상 재시도 저장소가 재전송 전체를 실패시킴 | 수정 | `read()` 손상·버전 불일치를 `.corrupt.<id>.json` 보존 후 빈 목록으로 시작. `tests/test_news_retry_store.py` 6건 신설(격리 전 손상 판정 → 격리 후 빈 요약, 보존 파일, 복구 동작) |
+| ISSUE-002: OPML 중복 판정과 소스 식별의 대소문자 불일치 | 수정 | `classify_import_rows`로 정확 중복·대소문자 변형 분리 집계, 검토 화면에 변형 건수 별도 안내(ko/en `pipeline.opml_case_variants`), `source_id` 정책 주석. `tests/test_opml.py` 1건 추가 |
+| ISSUE-003: 비문자열 스크래퍼 타입 AttributeError | 수정 | `get_scraper` 진입부 문자열 검사 후 기존 `ValueError`로 통일. `tests/test_scraper_factory.py` 1건 추가 |
+| ISSUE-004: 대시보드 로그 전체 읽기 | 수정 | 뒤에서 청크 단위로 끝 100줄만 읽는 `tail_text` 도입, `/api/log` 교체. `tests/test_dashboard_log_mtime.py` 2건 추가 |
+| ISSUE-005: 이력 일괄 조회 명시적 BEGIN | 수정 | 읽기 전용 스냅샷의 BEGIN 제거(주석 명시). `tests/test_db.py` 1200건 전수 동등성 1건 추가 |
+| ISSUE-006: 미리보기 일회성 업로더 생성 | 수정 | `SyncService.build_uploader_from_config` 신설, 본 파이프라인·미리보기 공유(지연 import로 순환 방지). `tests/test_preview.py` 1건 추가 |
+| 설정 저장 allow_nan 통일 | 수정 | `_save_config_unlocked`에 `allow_nan=False`(복구 경로와 통일). `tests/test_config_input_recovery.py` 1건 추가 |
+| 서버 stop 진행 중 요청 명시 | 테스트로 고정 | 대시보드·OPDS 모두 in-flight 추적+정지 시 기록이 이미 구현돼 있었음. `tests/test_http_server_lifecycle.py` 1건 추가 |
+| pyright 단계적 활성화 | 수정 | `reportAssignmentType`·`reportReturnType`·`reportAttributeAccessIssue`를 `epub`·`upload` 스코프에 추가해 0 errors 유지(`sys._MEIPASS` 접근 1건을 `getattr`로 수정) |
+| README 버전·잔재·mobile 정리 | 수정 | 빠른 시작 v1.5.0 갱신, DEVELOPER.md 잔재 삭제 절차 보강, 무시 대상 빈 `websync/mobile/` 제거 |
+
+### 실제 검증 근거
+
+- 로컬 전체 suite(Windows, Python 3.15, CI와 같은 `-W error::RuntimeWarning`): 최종 **853 passed, 34 skipped**. 직전 실행은 852 passed에 감사서 후속줄 계약(`# Project Audit` 시작, `> 후속 개선:` 날짜 줄, 본 문서 링크) 미준수 1건이었으며, 본 절과 감사서 §10을 추가한 뒤 최종 실행으로 해소했다.
+- 관련 영역 재실행: 재시도 저장소 6 passed, OPML·팩토리·i18n 11 passed, 미리보기 8 passed, DB 18 passed, 설정 53 passed, 대시보드 20 passed, 서버 수명주기 5 passed. `ruff check`(변경 파일)·`pyright`(0 errors)·`x3_websync.py --smoke` 통과.
+- 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
+- 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록, frozen EXE 빌드.

@@ -39,6 +39,8 @@ class ScraperFactory:
 
     @classmethod
     def get_scraper(cls, scraper_type: str) -> BaseScraper:
+        if not isinstance(scraper_type, str):
+            raise ValueError(t("factory.unsupported", type=scraper_type))
         scraper = cls._scrapers.get(scraper_type.lower())
         if not scraper:
             raise ValueError(t("factory.unsupported", type=scraper_type))

@@ -10,8 +10,9 @@ from typing import Any
 def themes_dir() -> str:
     """테마 CSS 디렉터리 경로 (개발 / PyInstaller frozen)."""
     if getattr(sys, "frozen", False):
-        if hasattr(sys, "_MEIPASS"):
-            return os.path.join(sys._MEIPASS, "websync", "epub", "themes")
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass:
+            return os.path.join(meipass, "websync", "epub", "themes")
         return os.path.join(os.path.dirname(sys.executable), "epub", "themes")
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "themes")
 

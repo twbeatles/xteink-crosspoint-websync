@@ -213,8 +213,13 @@ def _sync_selected_locked(
                 item = dict(art)
                 item["_digest_site_name"] = digest_site_name
                 digest_flat.append(item)
+        # 같은 배치의 스냅샷은 한 번만 읽는다 (읽기·업로드 사이에
+        # 이력 DB 쓰기가 없으므로 중간 재조회는 같은 결과를 낸다).
+        selected_digest_checks = db.history_checks(
+            (a.get("url") or "").strip() for a in digest_flat
+        )
         upload_batches = group_articles_by_pending_targets(
-            *db.history_checks((a.get("url") or "").strip() for a in digest_flat),
+            *selected_digest_checks,
             digest_flat,
             upload_targets,
             history_mode=history_mode,
@@ -261,9 +266,7 @@ def _sync_selected_locked(
                 mark_batch = collect_mark_entries_from_triples(
                     batch_results,
                     batch_urls,
-                    is_synced_for_device=db.history_checks(
-                        url.strip() for url, _, _ in batch_urls
-                    )[0],
+                    is_synced_for_device=selected_digest_checks[0],
                     ip_to_history_key=ip_hist_map,
                 )
                 if mark_batch:
@@ -308,8 +311,11 @@ def _sync_selected_locked(
             if progress_callback:
                 progress_callback(idx, actual_work)
 
+            selected_site_checks = db.history_checks(
+                (a.get("url") or "").strip() for a in arts
+            )
             upload_batches = group_articles_by_pending_targets(
-                *db.history_checks((a.get("url") or "").strip() for a in arts),
+                *selected_site_checks,
                 arts,
                 upload_targets,
                 history_mode=history_mode,
@@ -349,9 +355,7 @@ def _sync_selected_locked(
                     batch_results,
                     batch_articles,
                     site_name=site_name,
-                    is_synced_for_device=db.history_checks(
-                        (a.get("url") or "").strip() for a in batch_articles
-                    )[0],
+                    is_synced_for_device=selected_site_checks[0],
                     ip_to_history_key=ip_hist_map,
                 )
                 if mark_batch:

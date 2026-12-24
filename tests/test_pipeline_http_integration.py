@@ -583,3 +583,22 @@ def test_PIPE_unsupported_translate_code_skipped_with_log(tmp_path):
         assert len(_db_rows(db)) == 1
     finally:
         srv.stop()
+
+
+def test_per_site_batch_reads_history_snapshot_twice(tmp_path):
+    """같은 배치의 이력 스냅샷은 두 번만 읽는다 (판정 1 + 배치 1)."""
+    srv = FakeCrosspointServer().start()
+    try:
+        svc, db, _cm = _make_service(str(tmp_path), srv.host)
+        real = db.synced_keys_for_urls
+        calls = {"n": 0}
+
+        def counting(urls):
+            calls["n"] += 1
+            return real(urls)
+
+        with patch.object(db, "synced_keys_for_urls", side_effect=counting):
+            assert _run_with_articles(svc, [_article("A"), _article("B")]) is True
+        assert calls["n"] == 2
+    finally:
+        srv.stop()

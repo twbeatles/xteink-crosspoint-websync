@@ -195,7 +195,7 @@ pyinstaller --clean x3_websync.spec
 
 EXE는 실행 파일과 같은 폴더에 `config.json`, `sync_history.db`, `logs/`, `output/` 을 둡니다.
 
-소스 체크아웃 루트에서 `--sync`를 직접 실행하면 `sync_history.db`·`x3_websync_pipeline.lock`이 작업 루트에 생깁니다. 실행 후 삭제하거나 별도 작업 폴더에서 실행하세요.
+소스 체크아웃 루트에서 `--sync`를 직접 실행하면 `sync_history.db`·`x3_websync_pipeline.lock`이 작업 루트에 생깁니다. 실행 후 삭제하거나 별도 작업 폴더에서 실행하세요. 두 파일은 모두 재생성되는 작업 잔재이므로 앱이 꺼진 상태라면 언제든 삭제해도 됩니다. 다만 `sync_history.db`는 전송 이력 캐시라서 지우면 다음 동기화가 이미 보낸 기사를 다시 보낼 수 있습니다. 이력이 필요하면 지우지 말고 작업 폴더를 옮기세요.
 
 공유 데이터 폴더(`portable_data` / 하위 호환 `backup_sync`): 사이트·이력 **정본**은 OneDrive 등 폴더의 `sites.json` + `synced_posts.json` 입니다. 두 파일은 삭제 tombstone을 포함하며, 로컬 `sync_history.db` 는 작업 캐시이므로 클라우드 경로에 직접 두지 마세요. 이력 모드 `history_mode`: `per_device` | `global_url`.
 

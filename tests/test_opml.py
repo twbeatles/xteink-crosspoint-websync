@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 
 from websync.config.manager import ConfigManager
-from websync.config.opml import read_subscriptions, write_subscriptions
+from websync.config.opml import (
+    classify_import_rows,
+    read_subscriptions,
+    write_subscriptions,
+)
+from websync.pipeline.sources import source_id
 
 
 def test_opml_import_and_export_preserves_urls_and_noop_revision(tmp_path):
@@ -49,3 +54,30 @@ def test_opml_rejects_malformed_or_external_xml(tmp_path, contents):
     path.write_text(contents, encoding="utf-8")
     with pytest.raises(ValueError):
         read_subscriptions(str(path))
+
+
+def test_opml_case_variant_is_skipped_like_duplicate(tmp_path):
+    # ISSUE-002: 대소문자만 다른 주소는 별도 후보가 아니라 중복으로 분류하고,
+    # 파이프라인 식별은 원문을 구분한다는 정책을 한곳에 고정한다.
+    manager = ConfigManager(str(tmp_path / "config.json"))
+    manager.load_config()
+    base = {"name": "Feed", "type": "rss", "url": "https://example.test/Feed"}
+    assert manager.merge_imported_sites([base], skip_unchanged=True) != []
+    rows = [
+        ({"name": "Exact", "type": "rss", "url": "https://example.test/Feed"}, ""),
+        ({"name": "Case", "type": "rss", "url": "https://example.test/feed"}, ""),
+        ({"name": "New", "type": "rss", "url": "https://example.test/other"}, ""),
+        ({"name": "Case2", "type": "rss", "url": "https://example.test/FEED"}, ""),
+    ]
+    existing = [s["url"] for s in manager.load_config()["sites"]]
+    candidates, exact, variants = classify_import_rows(rows, existing)
+    assert [site["name"] for site, _group in candidates] == ["New"]
+    assert exact == 1
+    assert variants == 2
+    assert manager.merge_imported_sites(
+        [site for site, _group in candidates], skip_unchanged=True
+    ) != []
+    assert (
+        source_id({"url": "https://example.test/Feed"})
+        != source_id({"url": "https://example.test/feed"})
+    )

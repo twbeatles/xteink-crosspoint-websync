@@ -38,6 +38,18 @@ _SYNC_COUNTERS = ("site_count", "site_errors", "success_count", "partial_count")
 _SYNC_ORIGINS = ("desktop", "cli", "dashboard")
 
 
+def build_uploader_from_config(config: dict) -> X3Uploader:
+    """설정 dict에서 업로더를 만든다. 본 파이프라인과 미리보기가 공유한다."""
+    df = config.get("device_files") or {}
+    return X3Uploader(
+        x3_ip=config.get("x3_ip", "crosspoint.local"),
+        devices=config.get("x3_devices", []),
+        remote_dir=df.get("default_upload_path", "/"),
+        primary_device_id=config.get("x3_primary_device_id", "") or "",
+        primary_alias_ids=config.get("x3_primary_device_alias_ids") or [],
+    )
+
+
 class SyncService:
     """전체 동기화 비즈니스 로직 조율을 전담하는 파사드 (SOLID: SRP/DIP)."""
 
@@ -121,14 +133,7 @@ class SyncService:
             epub_custom_css=self.config.get("epub_custom_css", ""),
             logger=self.logger,
         )
-        df = self.config.get("device_files") or {}
-        self.uploader = X3Uploader(
-            x3_ip=self.config.get("x3_ip", "crosspoint.local"),
-            devices=self.config.get("x3_devices", []),
-            remote_dir=df.get("default_upload_path", "/"),
-            primary_device_id=self.config.get("x3_primary_device_id", "") or "",
-            primary_alias_ids=self.config.get("x3_primary_device_alias_ids") or [],
-        )
+        self.uploader = build_uploader_from_config(self.config)
 
     def is_pipeline_running(self) -> bool:
         if self._pipeline_lock.locked() or self._process_lock.held:

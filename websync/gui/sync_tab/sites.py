@@ -8,6 +8,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from websync.config.opml import (
+    classify_import_rows,
     exportable_subscriptions,
     read_subscriptions,
     write_subscriptions,
@@ -324,22 +325,20 @@ class SyncSitesMixin:
 
     def _review_opml(self, file_path):
         rows, invalid = read_subscriptions(file_path)
-        existing = {
-            (site.get("url") or "").strip().lower()
+        existing_urls = [
+            site.get("url") or ""
             for site in self.config_manager.load_config().get("sites", [])
-        }
-        candidates = []
-        for site, group in rows:
-            # Shared site settings use case-insensitive collision keys.
-            key = site["url"].lower()
-            if key not in existing:
-                candidates.append((site, group))
-                existing.add(key)
+        ]
+        candidates, _exact_dupes, case_variants = classify_import_rows(
+            rows, existing_urls
+        )
 
         title = t("pipeline.opml_review")
         summary = t(
             "pipeline.opml_review_summary", duplicates=len(rows) - len(candidates), invalid=invalid
         )
+        if case_variants:
+            summary += "\n" + t("pipeline.opml_case_variants", count=case_variants)
         if not candidates:
             messagebox.showinfo(title, summary + "\n\n" + t("gui.sync.import_none"))
             return

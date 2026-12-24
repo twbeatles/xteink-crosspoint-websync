@@ -12,6 +12,7 @@ import threading
 
 import requests
 
+from websync.i18n import t
 from websync.servers.opds import OPDSServer
 from websync.servers.web_dashboard import WebDashboard
 
@@ -70,6 +71,34 @@ def test_dashboard_sync_requires_auth_and_reports_states():
         assert calls["n"] == 1
     finally:
         srv.stop()
+
+
+def test_stop_reports_inflight_requests(capsys, caplog):
+    """정지 시점의 진행 중 요청 수를 기록한다. 동작은 바꾸지 않는다."""
+    import logging
+
+    dash = WebDashboard(port=0, bind_host="127.0.0.1", api_token="tok123")
+    assert dash.start() is True
+    try:
+        dash._server._inflight_count += 1
+        assert dash.pending_requests == 1
+    finally:
+        with caplog.at_level(logging.WARNING, logger="x3_websync"):
+            dash.stop()
+    assert dash.is_running is False
+    assert dash.pending_requests == 0
+    assert t("dashboard.stop_inflight", n=1) in caplog.text
+
+    opds = OPDSServer(output_dir=".", port=0, bind_host="127.0.0.1")
+    assert opds.start() is True
+    try:
+        opds._server._inflight_count += 1
+        assert opds.pending_requests == 1
+    finally:
+        opds.stop()
+    assert opds.is_running is False
+    assert opds.pending_requests == 0
+    assert t("opds.stop_inflight", n=1) in capsys.readouterr().out
 
 
 def test_dashboard_busy_maps_to_409_and_cancel_needs_auth():

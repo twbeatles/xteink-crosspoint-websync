@@ -79,6 +79,37 @@ def read_subscriptions(path: str) -> tuple[list[tuple[dict, str]], int]:
     return rows, invalid
 
 
+def classify_import_rows(
+    rows: list[tuple[dict, str]], existing_urls: list[str]
+) -> tuple[list[tuple[dict, str]], int, int]:
+    """Split OPML rows into add-candidates, exact duplicates, case variants.
+
+    Returns (candidates, exact_duplicates, case_variants). Shared-settings keys
+    (``merge_sites``, tombstones, ``merge_imported_sites``) are case-insensitive,
+    while pipeline ``source_id`` hashes the raw URL. A row that differs from an
+    existing site only by URL letter case is therefore skipped like a duplicate:
+    importing it would create an entry that the next backup merge collapses.
+    The two skip reasons stay separate so the UI can explain the difference.
+    """
+    existing = {(url or "").strip() for url in existing_urls if (url or "").strip()}
+    lowered = {url.lower() for url in existing}
+    candidates: list[tuple[dict, str]] = []
+    exact = 0
+    variants = 0
+    for site, group in rows:
+        url = ((site.get("url") if isinstance(site, dict) else "") or "").strip()
+        if url in existing:
+            exact += 1
+            continue
+        if url.lower() in lowered:
+            variants += 1
+            continue
+        candidates.append((site, group))
+        existing.add(url)
+        lowered.add(url.lower())
+    return candidates, exact, variants
+
+
 def exportable_subscriptions(sites: list[dict]) -> list[dict]:
     return [
         site

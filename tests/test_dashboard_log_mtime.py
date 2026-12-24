@@ -45,3 +45,31 @@ def test_dashboard_handler_log_selection_mtime(tmp_path):
         handler.do_GET()
 
     assert json_payload.get("log") == "NEWEST LOG CONTENT"
+
+
+def test_tail_text_returns_last_100_lines_of_large_log(tmp_path):
+    """ISSUE-004: 대용량 로그도 끝 100줄만 읽는다. 작은 청크로 나눠 읽어도 같다."""
+    from websync.servers.dashboard.handler import tail_text
+
+    log = tmp_path / "sync_big.log"
+    total = 5000
+    with open(log, "w", encoding="utf-8") as f:
+        for i in range(total):
+            f.write(f"line {i:05d} 내용\n")
+    with open(log, encoding="utf-8") as f:
+        expected = f.readlines()[-100:]
+    got = tail_text(str(log), chunk_size=1024)
+    assert got.splitlines() == [line.rstrip("\n") for line in expected]
+    assert got.splitlines()[0] == f"line {total - 100:05d} 내용"
+    assert got.splitlines()[-1] == f"line {total - 1:05d} 내용"
+
+
+def test_tail_text_short_and_empty_file(tmp_path):
+    from websync.servers.dashboard.handler import tail_text
+
+    short = tmp_path / "short.log"
+    short.write_text("a\nb\n", encoding="utf-8")
+    assert tail_text(str(short)).splitlines() == ["a", "b"]
+    empty = tmp_path / "empty.log"
+    empty.write_text("", encoding="utf-8")
+    assert tail_text(str(empty)) == ""

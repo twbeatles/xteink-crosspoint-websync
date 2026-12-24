@@ -465,7 +465,9 @@ class ConfigManager:
             os.makedirs(directory, exist_ok=True)
             bak_path = f"{self.config_path}.bak"
             with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(config_data, f, ensure_ascii=False, indent=4)
+                json.dump(
+                    config_data, f, ensure_ascii=False, indent=4, allow_nan=False
+                )
                 f.flush()
                 os.fsync(f.fileno())
             if os.path.exists(self.config_path):
