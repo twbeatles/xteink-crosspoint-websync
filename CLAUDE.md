@@ -32,6 +32,7 @@ xteink-crosspoint-websync/
 │   │   ├── process_lock.py    # 크로스 프로세스 파이프라인 파일 락
 │   │   ├── instance_lock.py   # GUI 단일 인스턴스 락 (named mutex + 파일)
 │   │   ├── smoke.py           # --smoke 핵심 모듈 import 검증
+│   │   ├── frozen_cleanup.py  # one-file 종료 시 _MEI DLL 이동 (임시 폴더 경고창 방지)
 │   │   ├── article.py         # 기사 URL / synthetic key 유틸
 │   │   ├── update/            # 자동 업데이트 (constants/manifest/installer/service)
 │   │   ├── update_*.py        # 하위 호환 re-export → update/
@@ -93,7 +94,8 @@ xteink-crosspoint-websync/
 │   ├── watch/
 │   │   └── calibre.py         # Calibre 폴더 감시 (watchdog)
 │   └── gui/
-│       ├── widgets.py         # 공통 위젯 및 테마 색상 상수
+│       ├── widgets.py         # 공통 위젯, 테마 색상 상수, 배율(tk_font/scaled_px)
+│       ├── dpi.py             # Windows DPI 인식 (첫 Tk 창보다 먼저)
 │       ├── app_core/          # SyncAppGui (layout/helpers/config_sync/sync_control)
 │       ├── sync_tab/          # 뉴스 동기화 탭 (시작 안내/sites/site_dialog/epub_options/connection/devices/schedule/preview/selector_wizard)
 │       ├── device_files/      # 기기 파일 탭 (browser/actions/cleanup/settings)
@@ -593,6 +595,8 @@ DEFAULT_CONFIG = {
 | 네이버 포스트 본문 없음 | `div.se-main-container` 미발견 | `#postViewArea` 폴백 확인, 네이버 HTML 구조 변경 여부 점검 |
 | CrossPoint 기기 크래시 | (구버전) 공백·특수문자 파일명 전송. v1.3.6부터 한글은 그대로 유지 | `websync/upload/uploader.py` 세니타이징 확인. 한글 파일명이 의심되면 `docs/AUDIT_VALIDATION.md` 실기기 절차로 확인 |
 | EPUB 한글 깨짐 | 인코딩 문제 | `websync/epub/builder.py`의 UTF-8 메타 선언 확인 |
+| `Failed to remove temporary directory` 창 | 종료 뒤에도 Windows가 `_MEI…`의 DLL을 십수 초 이상 매핑 (v1.6.0 이하) | v1.6.1 이상 사용. `core/frozen_cleanup.py` 등록 순서 확인 |
+| 고배율 화면에서 표·메뉴 글자만 작음 | Tk가 DPI 인식보다 먼저 초기화되어 96 DPI로 고정 (v1.6.0 이하) | `gui/dpi.enable_dpi_awareness()` 호출 순서와 `tk_font()` 사용 확인 |
 | pythonw 실행 후 아무 일도 없음 | stdout=None 크래시 | `x3_websync.py`의 `NullWriter` 확인 |
 | 동시 기동 시 config.json 저장 충돌 | Race Condition | `websync/config/manager.py`의 config 경로별 `ProcessFileLock`과 revision 확인 |
 | PyInstaller 빌드 후 import 오류 | hiddenimports 누락 | `x3_websync.spec`의 `websync.*` 서브패키지 목록 확인 |
@@ -711,6 +715,13 @@ feat(gui): Add sync history viewer tab with re-send capability
 ## 공유 저장 계약 (2026-12-24, v1.6.0)
 
 - 공유 JSON 저장(`backup/atomic_io.write_json_atomic`)은 Windows 잠금 오류(`WinError 5/32`)만 상한 있게 재시도한다. 회귀: `tests/test_backup_atomic_io.py`(Windows CI 목록 포함).
+
+## 임시 폴더 정리 · 고배율 표시 계약 (2026-12-24, v1.6.1)
+
+- one-file exe는 종료 시 `_MEI…` 폴더의 DLL/PYD를 `%TEMP%\x3_websync_cleanup\<id>`로 옮긴다(`core/frozen_cleanup.py`). Windows가 종료된 앱의 DLL을 십수 초 넘게 매핑해 두면 부트로더가 폴더를 못 지워 "Failed to remove temporary directory" 창을 띄우고, 업데이트 smoke 검사도 막을 수 있기 때문이다. 옮긴 파일은 60초가 지난 뒤 다음 실행이 끝날 때 지운다. `register_frozen_cleanup()`은 atexit이 LIFO라 `x3_websync.py`에서 다른 앱 모듈보다 먼저 호출한다.
+- 첫 Tk 창을 만들기 전에 `gui/dpi.enable_dpi_awareness()`를 호출한다. customtkinter 6.0.0은 Tk 초기화 뒤에 켜므로 Tk가 96 DPI로 남는다. 메인 창은 `widgets.ScaledRoot`를 쓴다.
+- tk/ttk 위젯 글꼴은 `tk_font()`, 픽셀 값은 `scaled_px()`를 쓴다. 포인트 크기 튜플을 직접 쓰지 않는다. `create_scrolled_tree`의 열 너비는 100% 기준 값으로 넘기면 배율이 곱해진다.
+- 회귀: `tests/test_hidpi_and_frozen_cleanup.py`.
 
 ## 공통 작업 규칙
 
