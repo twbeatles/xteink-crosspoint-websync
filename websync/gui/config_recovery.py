@@ -4,10 +4,12 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
+from websync.gui.dpi import enable_dpi_awareness
 from websync.i18n import t
 
 
 def offer_config_recovery(manager, error) -> bool:
+    enable_dpi_awareness()
     root = tk.Tk()
     root.withdraw()
     try:

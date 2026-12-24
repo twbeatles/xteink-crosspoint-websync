@@ -11,8 +11,10 @@ from websync.gui.app_core.config_sync import AppConfigSyncMixin
 from websync.gui.app_core.helpers import AppHelpersMixin
 from websync.gui.app_core.layout import AppLayoutMixin
 from websync.gui.app_core.sync_control import AppSyncControlMixin
+from websync.gui.dpi import enable_dpi_awareness
 from websync.gui.widgets import (
     FONT_FAMILY,
+    ScaledRoot,
     apply_global_fonts,
     apply_treeview_style,
 )
@@ -48,7 +50,8 @@ class SyncAppGui(
         self._background_threads: set[threading.Thread] = set()
         self._background_threads_lock = threading.Lock()
 
-        self.root = ctk.CTk()
+        enable_dpi_awareness()  # Tk가 만들어지기 전에 켜야 한다
+        self.root = ScaledRoot()
         self.root.title("Xteink X3 WebSync Manager")
 
         # 테마 모드 설정 (config에서 불러온 값 또는 System)

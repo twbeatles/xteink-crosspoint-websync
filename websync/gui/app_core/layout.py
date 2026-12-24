@@ -12,13 +12,12 @@ from websync.gui.tab_settings import SettingsTab
 from websync.gui.tab_sync import SyncTab
 from websync.gui.widgets import (
     COLOR_BG,
-    FONT_FAMILY,
-    TK_FONT_PT,
     apply_treeview_style,
     center_window,
     enable_keyboard_access,
     fit_window_size,
     get_font,
+    tk_font,
     window_scale,
 )
 from websync.i18n import t
@@ -46,8 +45,8 @@ class AppLayoutMixin:
     def _setup_styles(self):
         """TTK 호환 위젯(Treeview, Entry, Combobox 등) 전역 폰트 설정."""
         style = ttk.Style()
-        _font = (FONT_FAMILY, TK_FONT_PT)
-        _font_bold = (FONT_FAMILY, TK_FONT_PT, "bold")
+        _font = tk_font()
+        _font_bold = tk_font(weight="bold")
         # 전역 기본
         style.configure(".", font=_font)
         # 개별 위젯 — "." 상속이 불완전한 위젯에 명시 지정
@@ -65,10 +64,10 @@ class AppLayoutMixin:
         # Treeview (별도 함수에서 행 높이, 색상 등도 설정)
         apply_treeview_style()
         try:
-            self.root.option_add("*Font", (FONT_FAMILY, TK_FONT_PT))
-            self.root.option_add("*Menu*Font", (FONT_FAMILY, TK_FONT_PT))
-            self.root.option_add("*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
-            self.root.option_add("*TCombobox*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
+            self.root.option_add("*Font", tk_font())
+            self.root.option_add("*Menu*Font", tk_font())
+            self.root.option_add("*Listbox*Font", tk_font())
+            self.root.option_add("*TCombobox*Listbox*Font", tk_font())
         except Exception:
             pass
 

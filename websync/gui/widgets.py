@@ -21,8 +21,25 @@ except Exception:
     pass
 
 FONT_FAMILY = "Malgun Gothic"
-# tk/ttk 위젯은 포인트, CTk 위젯은 픽셀 단위다. 10pt ≈ 13px 로 본문과 크기를 맞춘다.
-TK_FONT_PT = 10
+# tk/ttk 위젯 본문 크기 (배율 100% 기준 픽셀, CTk 본문과 같은 단위)
+TK_FONT_PX = 13
+
+
+def ui_scale() -> float:
+    """현재 화면 배율. CTk 위젯과 같은 값을 써서 tk/ttk 위젯도 함께 커지게 한다."""
+    root = getattr(tk, "_default_root", None)
+    return window_scale(root) if root is not None else 1.0
+
+
+def scaled_px(value: float) -> int:
+    """배율 100% 기준 픽셀을 물리 픽셀로 바꾼다 (tk/ttk 위젯용)."""
+    return round(value * ui_scale())
+
+
+def tk_font(size: int = TK_FONT_PX, weight: str = "normal") -> tuple:
+    """tk/ttk 위젯용 맑은 고딕. 음수 크기는 픽셀이라 Tk의 DPI 추정값에 영향받지 않는다."""
+    font = (FONT_FAMILY, -scaled_px(size))
+    return (*font, weight) if weight != "normal" else font
 
 
 def get_font(size: int = 12, weight: str = "normal") -> ctk.CTkFont:
@@ -88,16 +105,16 @@ def apply_global_fonts(root: tk.Misc | None = None) -> None:
             target = None
     if target is not None:
         try:
-            target.option_add("*Font", (FONT_FAMILY, TK_FONT_PT))
-            target.option_add("*Menu*Font", (FONT_FAMILY, TK_FONT_PT))
-            target.option_add("*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
-            target.option_add("*TCombobox*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
+            target.option_add("*Font", tk_font())
+            target.option_add("*Menu*Font", tk_font())
+            target.option_add("*Listbox*Font", tk_font())
+            target.option_add("*TCombobox*Listbox*Font", tk_font())
         except Exception:
             pass
     try:
         style = ttk.Style()
-        _font = (FONT_FAMILY, TK_FONT_PT)
-        _font_bold = (FONT_FAMILY, TK_FONT_PT, "bold")
+        _font = tk_font()
+        _font_bold = tk_font(weight="bold")
         style.configure(".", font=_font)
         style.configure("TLabel", font=_font)
         style.configure("TButton", font=_font)
@@ -108,7 +125,7 @@ def apply_global_fonts(root: tk.Misc | None = None) -> None:
         style.configure("TSpinbox", font=_font)
         style.configure("TLabelframe", font=_font)
         style.configure("TLabelframe.Label", font=_font_bold)
-        style.configure("Treeview", font=_font, rowheight=34)
+        style.configure("Treeview", font=_font, rowheight=_row_height())
         style.configure("Treeview.Heading", font=_font_bold)
     except Exception:
         pass
@@ -443,10 +460,10 @@ class Tooltip:
                 justify="left",
                 background="#333a40",
                 foreground="#ffffff",
-                padx=8,
-                pady=5,
-                wraplength=360,
-                font=(FONT_FAMILY, 10),
+                padx=scaled_px(8),
+                pady=scaled_px(5),
+                wraplength=scaled_px(360),
+                font=tk_font(),
             ).pack()
             self._tip = tip
         except tk.TclError:
@@ -473,11 +490,7 @@ def tag_muted_rows(tree: ttk.Treeview) -> None:
 
 def _row_height() -> int:
     """행 높이는 물리 픽셀 단위라 화면 배율을 직접 곱한다."""
-    try:
-        root = tk._default_root  # type: ignore[attr-defined]
-        return round(30 * root.winfo_fpixels("1i") / 96) if root else 30
-    except Exception:
-        return 30
+    return scaled_px(30)
 
 
 def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
@@ -486,8 +499,8 @@ def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
     style.theme_use("clam")
     card, fg = themed(COLOR_CARD_BG), themed(COLOR_FG)
     neutral, border = themed(COLOR_NEUTRAL), themed(COLOR_CARD_BORDER)
-    font = (FONT_FAMILY, TK_FONT_PT)
-    font_bold = (FONT_FAMILY, TK_FONT_PT, "bold")
+    font = tk_font()
+    font_bold = tk_font(weight="bold")
 
     style.configure(
         ".",
@@ -501,7 +514,7 @@ def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
         focuscolor=themed(COLOR_ACCENT),
     )
     style.configure("TLabelframe.Label", background=card, foreground=fg, font=font_bold)
-    style.configure("TButton", background=neutral, foreground=fg, padding=(8, 4))
+    style.configure("TButton", background=neutral, foreground=fg, padding=(scaled_px(8), scaled_px(4)))
     style.map(
         "TButton",
         background=[("active", themed(COLOR_NEUTRAL_HOVER))],
@@ -533,7 +546,7 @@ def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
             foreground=fg,
             relief="flat",
             font=font_bold,
-            padding=(6, 4),
+            padding=(scaled_px(6), scaled_px(4)),
         )
         style.map(
             f"{name}.Heading",
@@ -548,13 +561,52 @@ def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
             continue
 
 
+_SCALED_TREES: "weakref.WeakSet[_AlignedTreeview]" = weakref.WeakSet()
+
+
 class _AlignedTreeview(ttk.Treeview):
-    """열 제목을 그 열의 내용과 같은 쪽으로 정렬하는 Treeview."""
+    """열 제목을 내용과 같은 쪽으로 정렬하고, 열 너비에 화면 배율을 곱하는 Treeview."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._column_scale = ui_scale()
+        _SCALED_TREES.add(self)
 
     def column(self, column, option=None, **kw):
         if "anchor" in kw:
             self.heading(column, anchor=kw["anchor"])
+        for key in ("width", "minwidth"):
+            if key in kw:
+                kw[key] = round(kw[key] * self._column_scale)
         return super().column(column, option, **kw)
+
+    def rescale_columns(self) -> None:
+        """배율이 바뀌면(모니터 이동) 사용자가 조절한 너비 비율을 유지하며 다시 맞춘다."""
+        ratio = ui_scale() / self._column_scale
+        if ratio == 1:
+            return
+        base = super()
+        for name in self["columns"]:
+            sizes = {
+                key: round(base.column(name, key) * ratio)
+                for key in ("width", "minwidth")
+            }
+            base.column(name, **sizes)
+        self._column_scale *= ratio
+
+
+class ScaledRoot(ctk.CTk):
+    """배율이 다른 모니터로 옮기면 tk/ttk 글꼴·행 높이·열 너비도 함께 맞추는 메인 창."""
+
+    def _set_scaling(self, new_widget_scaling, new_window_scaling):
+        super()._set_scaling(new_widget_scaling, new_window_scaling)
+        apply_global_fonts(self)
+        apply_treeview_style()
+        for tree in list(_SCALED_TREES):
+            try:
+                tree.rescale_columns()
+            except tk.TclError:
+                continue
 
 
 def create_scrolled_tree(

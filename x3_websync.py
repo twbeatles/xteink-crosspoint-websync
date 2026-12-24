@@ -28,6 +28,11 @@ if sys.platform == "win32":
     except AttributeError:
         pass
 
+from websync.core.frozen_cleanup import register_frozen_cleanup
+
+# 종료 훅은 LIFO로 실행되므로 다른 모듈보다 먼저 등록해 맨 마지막에 실행되게 한다.
+register_frozen_cleanup()
+
 from websync import __version__
 from websync.cli.update_apply import handle_apply_update as _handle_apply_update
 from websync.config.exceptions import ConfigLoadError
@@ -116,6 +121,9 @@ def main():
             import tkinter as _tk
             from tkinter import messagebox as _mb
 
+            from websync.gui.dpi import enable_dpi_awareness
+
+            enable_dpi_awareness()
             _root = _tk.Tk()
             _root.withdraw()
             _mb.showerror(

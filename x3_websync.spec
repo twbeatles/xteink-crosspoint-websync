@@ -82,6 +82,7 @@ a = Analysis(
         'websync.core.update', 'websync.core.update.constants',
         'websync.core.update.manifest', 'websync.core.update.installer',
         'websync.core.update.service',
+        'websync.core.frozen_cleanup', 'websync.gui.dpi',
         'websync.core.instance_lock', 'websync.core.smoke',
         'websync.cli', 'websync.cli.update_apply',
         'websync.i18n', 'websync.i18n.detect', 'websync.i18n.catalog',

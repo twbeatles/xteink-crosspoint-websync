@@ -14,10 +14,10 @@ from websync.config.opml import (
     write_subscriptions,
 )
 from websync.gui.widgets import (
-    FONT_FAMILY,
     create_scrolled_tree,
     make_button,
     setup_dialog,
+    tk_font,
 )
 from websync.i18n import t
 
@@ -117,7 +117,7 @@ class SyncSitesMixin:
         if row and row not in self.tree.selection():
             self.tree.selection_set(row)
             self.tree.focus(row)
-        menu = tk.Menu(self.tree, tearoff=0, font=(FONT_FAMILY, 12))
+        menu = tk.Menu(self.tree, tearoff=0, font=tk_font())
         has_sel = bool(self.tree.selection())
         single = len(self.tree.selection()) == 1
         menu.add_command(label=t("gui.sync.add_site"), command=self._add_site_popup)

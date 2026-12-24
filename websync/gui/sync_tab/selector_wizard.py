@@ -21,9 +21,10 @@ from websync.gui.widgets import (
     COLOR_FG,
     COLOR_SECONDARY_FG,
     COLOR_SUCCESS,
-    FONT_FAMILY,
     apply_treeview_style,
+    scaled_px,
     themed,
+    tk_font,
 )
 from websync.i18n import t
 from websync.scrapers.selector_assistant import (
@@ -225,9 +226,9 @@ class SelectorWizardPanel:
         self.status_label = ttk.Label(
             self.frame,
             text=t("gui.selector.status_hint"),
-            font=("Malgun Gothic", 10),
+            font=tk_font(),
             foreground=themed(COLOR_SECONDARY_FG),
-            wraplength=520,
+            wraplength=scaled_px(520),
             justify="left",
         )
         self.status_label.pack(fill="x", padx=10, pady=(0, 4))
@@ -270,7 +271,7 @@ class SelectorWizardPanel:
             height=10,
             width=36,
             wrap="word",
-            font=(FONT_FAMILY, 10),
+            font=tk_font(),
             background=themed(COLOR_BG),
             foreground=themed(COLOR_FG),
             insertbackground=themed(COLOR_FG),

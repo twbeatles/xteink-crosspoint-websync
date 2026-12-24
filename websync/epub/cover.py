@@ -70,19 +70,19 @@ def wrap_to_width(
 
 
 def _fit_title(title: str, max_width: int):
-    """제목이 정해진 줄 수 안에 들어오는 가장 큰 글꼴과 줄 목록."""
-    font, lines = None, []
+    """제목이 정해진 줄 수 안에 들어오는 가장 큰 글꼴, 그 크기, 줄 목록."""
+    font, size, lines = None, 0, []
     for size in _TITLE_SIZES:
         font = _load_font(_BOLD_FONTS, size)
         lines = wrap_to_width(title, max_width, font.getlength)
         if len(lines) <= _TITLE_MAX_LINES:
-            return font, lines
+            return font, size, lines
     lines = lines[:_TITLE_MAX_LINES]
     last = lines[-1]
     while last and font.getlength(last + "…") > max_width:
         last = last[:-1]
     lines[-1] = last + "…"
-    return font, lines
+    return font, size, lines
 
 
 def make_cover_image(
@@ -106,11 +106,11 @@ def make_cover_image(
         )
         draw.rectangle([_MARGIN, 112, right, 117], fill=_INK)
 
-        font_title, lines = _fit_title(site_name, right - _MARGIN)
+        font_title, title_size, lines = _fit_title(site_name, right - _MARGIN)
         y = 160
         for line in lines:
             draw.text((_MARGIN, y), line, font=font_title, fill=_INK, anchor="la")
-            y += round(font_title.size * 1.35)
+            y += round(title_size * 1.35)
 
         font_small = _load_font(_REGULAR_FONTS, 28)
         draw.text(
