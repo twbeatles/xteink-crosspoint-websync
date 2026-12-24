@@ -86,9 +86,11 @@ class AppHelpersMixin:
             self.bottom_bar.sync_now_btn.configure(state=state)
             self.bottom_bar.preview_btn.configure(state=state)
         self.tab_sync.direct_upload_btn.configure(state=state)
-        self.tab_sync.test_conn_btn.configure(state=state)
+        self.tab_sync._set_test_buttons(state)
         self.tab_calibre.calibre_send_btn.configure(state=state)
         self.tab_calibre.calibre_conn_btn.configure(state=state)
+        if not busy:
+            self.tab_calibre.update_send_state()
 
     def _log_message(self, message: str):
         try:

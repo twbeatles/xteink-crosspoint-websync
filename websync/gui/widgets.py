@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
+import weakref
 from tkinter import ttk
 
 import customtkinter as ctk
@@ -20,6 +21,8 @@ except Exception:
     pass
 
 FONT_FAMILY = "Malgun Gothic"
+# tk/ttk 위젯은 포인트, CTk 위젯은 픽셀 단위다. 10pt ≈ 13px 로 본문과 크기를 맞춘다.
+TK_FONT_PT = 10
 
 
 def get_font(size: int = 12, weight: str = "normal") -> ctk.CTkFont:
@@ -85,16 +88,16 @@ def apply_global_fonts(root: tk.Misc | None = None) -> None:
             target = None
     if target is not None:
         try:
-            target.option_add("*Font", (FONT_FAMILY, 12))
-            target.option_add("*Menu*Font", (FONT_FAMILY, 12))
-            target.option_add("*Listbox*Font", (FONT_FAMILY, 12))
-            target.option_add("*TCombobox*Listbox*Font", (FONT_FAMILY, 12))
+            target.option_add("*Font", (FONT_FAMILY, TK_FONT_PT))
+            target.option_add("*Menu*Font", (FONT_FAMILY, TK_FONT_PT))
+            target.option_add("*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
+            target.option_add("*TCombobox*Listbox*Font", (FONT_FAMILY, TK_FONT_PT))
         except Exception:
             pass
     try:
         style = ttk.Style()
-        _font = (FONT_FAMILY, 12)
-        _font_bold = (FONT_FAMILY, 12, "bold")
+        _font = (FONT_FAMILY, TK_FONT_PT)
+        _font_bold = (FONT_FAMILY, TK_FONT_PT, "bold")
         style.configure(".", font=_font)
         style.configure("TLabel", font=_font)
         style.configure("TButton", font=_font)
@@ -111,31 +114,132 @@ def apply_global_fonts(root: tk.Misc | None = None) -> None:
         pass
 
 
-# 테마 색상 정의 (Light, Dark 튜플)
-COLOR_BG = ("#f8f9fa", "#1a1d20")  # 메인 창 배경
+# 테마 색상 정의 (Light, Dark 튜플). 위젯에는 항상 튜플째 넘긴다 — [0]만 쓰면 다크 모드에서
+# 라이트 색이 남는다. 글자색은 카드·창 배경에서 4.5:1 이상을 유지한다 (tests/test_gui_tokens.py).
+COLOR_BG = ("#f1f3f5", "#1a1d20")  # 메인 창 배경
 COLOR_CARD_BG = ("#ffffff", "#24282d")  # 카드 및 서브 패널 배경
-COLOR_CARD_BORDER = ("#e9ecef", "#343a40")  # 카드 테두리
+COLOR_CARD_BORDER = ("#dee2e6", "#343a40")  # 카드 테두리
 COLOR_FG = ("#212529", "#f8f9fa")  # 주 텍스트
-COLOR_SECONDARY_FG = ("#6c757d", "#adb5bd")  # 보조 텍스트
-COLOR_ACCENT = ("#0d6efd", "#3d8bfd")  # 포인트 파랑
-COLOR_SUCCESS = ("#198754", "#20c997")  # 성공/초록
-COLOR_DANGER = ("#dc3545", "#ea868f")  # 에러/빨강
-COLOR_WARNING = ("#fd7e14", "#ff922b")  # 경고/주황
+COLOR_SECONDARY_FG = ("#5c636a", "#adb5bd")  # 보조 텍스트
+COLOR_ACCENT = ("#0b5ed7", "#6ea8fe")  # 포인트 파랑 (글자·테두리·링크)
+COLOR_SUCCESS = ("#146c43", "#20c997")  # 성공/초록
+COLOR_DANGER = ("#b02a37", "#ea868f")  # 에러/빨강
+COLOR_WARNING = ("#984c0c", "#ffa94d")  # 경고/주황
 COLOR_NEUTRAL = ("#e9ecef", "#343a40")  # 보조 버튼 배경
 COLOR_NEUTRAL_HOVER = ("#ced4da", "#495057")  # 보조 버튼 hover
-COLOR_DANGER_HOVER = ("#bb2d3b", "#d16b74")
 COLOR_ACCENT_SOFT = ("#e7f1ff", "#1f2d44")  # 안내 배너 배경
+COLOR_CONTROL_BORDER = ("#868e96", "#6c757d")  # 입력칸·체크박스 테두리
+COLOR_DISABLED_FG = ("#868e96", "#7d858c")  # 비활성 컨트롤 글자
+COLOR_MUTED_ROW = ("#6c757d", "#8f979f")  # 꺼진 소스·선택 해제한 행
 
-# 기존 호환성용 단일 값 상수
-BG_COLOR = "#f8f9fa"
-FG_COLOR = "#212529"
-ACCENT_COLOR = "#0d6efd"
-SECONDARY_BG = "#e9ecef"
-TEXT_BG = "#ffffff"
-GREEN_COLOR = "#198754"
-RED_COLOR = "#dc3545"
-YELLOW_COLOR = "#fd7e14"
-HINT_COLOR = "#6c757d"
+# 채운 버튼 (흰 글자와 함께 쓴다)
+COLOR_ON_FILL = ("#ffffff", "#ffffff")
+COLOR_ACCENT_FILL = ("#0d6efd", "#0d6efd")
+COLOR_ACCENT_FILL_HOVER = ("#0b5ed7", "#0b5ed7")
+COLOR_DANGER_FILL = ("#c82333", "#b02a37")
+COLOR_DANGER_FILL_HOVER = ("#a71d2a", "#8f222d")
+
+
+def themed(color: tuple[str, str]) -> str:
+    """현재 모드의 단일 색 (튜플을 받지 못하는 tk/ttk 위젯용)."""
+    return color[1 if ctk.get_appearance_mode() == "Dark" else 0]
+
+
+def apply_theme_tokens() -> None:
+    """CTk 기본 테마를 앱 토큰으로 덮어써, 색을 지정하지 않은 위젯도 같은 색을 쓰게 한다.
+
+    ctk.set_default_color_theme() 는 테마를 다시 읽으므로 그 뒤에 호출해야 한다.
+    """
+    theme = ctk.ThemeManager.theme
+    fill = {"fg_color": COLOR_ACCENT_FILL, "hover_color": COLOR_ACCENT_FILL_HOVER}
+    dropdown = {
+        "border_color": COLOR_CONTROL_BORDER,
+        "button_color": COLOR_NEUTRAL_HOVER,
+        "button_hover_color": COLOR_CONTROL_BORDER,
+        "text_color": COLOR_FG,
+        "text_color_disabled": COLOR_DISABLED_FG,
+    }
+    tokens = {
+        "CTk": {"fg_color": COLOR_BG},
+        "CTkToplevel": {"fg_color": COLOR_BG},
+        "CTkFrame": {"fg_color": COLOR_BG, "top_fg_color": COLOR_BG},
+        "CTkLabel": {"text_color": COLOR_FG},
+        "CTkButton": {
+            **fill,
+            "text_color": COLOR_ON_FILL,
+            "text_color_disabled": COLOR_DISABLED_FG,
+        },
+        "CTkEntry": {
+            "border_width": 1,
+            "border_color": COLOR_CONTROL_BORDER,
+            "text_color": COLOR_FG,
+            "placeholder_text_color": ("#6c757d", "#adb5bd"),
+        },
+        "CTkCheckBox": {
+            **fill,
+            "border_width": 2,
+            "border_color": COLOR_CONTROL_BORDER,
+            "checkmark_color": COLOR_ON_FILL,
+            "text_color": COLOR_FG,
+        },
+        "CTkRadioButton": {
+            **fill,
+            "border_width_unchecked": 2,
+            "border_color": COLOR_CONTROL_BORDER,
+            "text_color": COLOR_FG,
+        },
+        "CTkProgressBar": {
+            "fg_color": COLOR_NEUTRAL,
+            "progress_color": COLOR_ACCENT_FILL,
+        },
+        "CTkOptionMenu": {**dropdown, "fg_color": COLOR_NEUTRAL},
+        "CTkComboBox": {**dropdown, "border_width": 1},
+        "CTkSegmentedButton": {
+            "fg_color": ("#dee2e6", "#2b3035"),
+            "unselected_color": ("#dee2e6", "#2b3035"),
+            "unselected_hover_color": COLOR_NEUTRAL_HOVER,
+            "selected_color": ("#b6d4fe", "#0d6efd"),
+            "selected_hover_color": ("#9ec5fe", "#0b5ed7"),
+            "text_color": COLOR_FG,
+        },
+    }
+    for name, values in tokens.items():
+        section = theme.get(name)
+        if isinstance(section, dict):
+            for key, value in values.items():
+                section[key] = list(value) if isinstance(value, tuple) else value
+
+
+apply_theme_tokens()
+
+
+def window_scale(window: tk.Misc) -> float:
+    """CTk 창의 DPI 배율 (일반 tk 창·조회 실패는 1.0)."""
+    try:
+        return max(0.4, float(window._get_window_scaling()))  # type: ignore[attr-defined]
+    except Exception:
+        return 1.0
+
+
+def fit_window_size(
+    width: int,
+    height: int,
+    screen_w: int,
+    screen_h: int,
+    scale: float = 1.0,
+    *,
+    margin_w: int = 24,
+    margin_h: int = 96,
+) -> tuple[int, int]:
+    """원하는 논리 크기를 화면 안에 들어오게 줄인다.
+
+    CTk geometry() 는 논리 크기에 배율을 곱하므로 화면(물리 픽셀)을 배율로 나눠 비교한다.
+    margin_h 는 작업 표시줄과 제목 표시줄 몫(물리 픽셀)이다.
+    """
+    scale = scale if scale > 0 else 1.0
+    max_w = int((screen_w - margin_w) / scale)
+    max_h = int((screen_h - margin_h * scale) / scale)
+    return max(320, min(width, max_w)), max(240, min(height, max_h))
 
 
 def center_window(
@@ -145,8 +249,10 @@ def center_window(
     window.update_idletasks()
     w = width or window.winfo_width()
     h = height or window.winfo_height()
-    x = max(0, (window.winfo_screenwidth() - w) // 2)
-    y = max(0, (window.winfo_screenheight() - h) // 2)
+    # geometry 의 크기는 배율이 곱해지고 위치는 물리 픽셀 그대로다
+    scale = window_scale(window) if (width and height) else 1.0
+    x = max(0, int(window.winfo_screenwidth() - w * scale) // 2)
+    y = max(0, int(window.winfo_screenheight() - h * scale - 48) // 2)
     if width and height:
         window.geometry(f"{width}x{height}+{x}+{y}")
     else:
@@ -166,8 +272,17 @@ def setup_dialog(
     if hasattr(dialog, "grab_set"):
         dialog.grab_set()
     dialog.resizable(resizable, resizable)
+    width, height = fit_window_size(
+        width,
+        height,
+        dialog.winfo_screenwidth(),
+        dialog.winfo_screenheight(),
+        window_scale(dialog),
+    )
     dialog.minsize(min(width, 460), min(height, 260))
     center_window(dialog, width, height)
+    # 호출자가 위젯을 다 만든 뒤 키보드 접근을 붙인다
+    dialog.after(120, lambda: enable_keyboard_access(dialog))
 
 
 def bind_widget_mousewheel(widget: tk.Misc, handler) -> None:
@@ -235,6 +350,24 @@ class CardFrame(ctk.CTkFrame):
             self.header_right.pack(side="right")
 
 
+class AppButton(ctk.CTkButton):
+    """비활성일 때 채움색도 중립색으로 바꾸는 버튼.
+
+    CTkButton 은 비활성 상태에서 글자색만 바꿔, 파란 버튼이 계속 눌러질 것처럼 보인다.
+    """
+
+    def _draw(self, no_color_updates=False):
+        fill = self._fg_color
+        if self._state != "disabled" or fill == "transparent":
+            super()._draw(no_color_updates)
+            return
+        self._fg_color = COLOR_NEUTRAL
+        try:
+            super()._draw(no_color_updates)
+        finally:
+            self._fg_color = fill
+
+
 def make_button(
     parent,
     text: str,
@@ -245,18 +378,16 @@ def make_button(
     height: int = 32,
     bold: bool = False,
     **kwargs,
-) -> ctk.CTkButton:
+) -> AppButton:
     """일관된 스타일의 버튼 (kind: primary / secondary / danger)."""
     if kind == "secondary":
         kwargs.setdefault("fg_color", COLOR_NEUTRAL)
         kwargs.setdefault("hover_color", COLOR_NEUTRAL_HOVER)
         kwargs.setdefault("text_color", COLOR_FG)
     elif kind == "danger":
-        kwargs.setdefault("fg_color", COLOR_DANGER)
-        kwargs.setdefault("hover_color", COLOR_DANGER_HOVER)
-    else:
-        kwargs.setdefault("fg_color", COLOR_ACCENT)
-    return ctk.CTkButton(
+        kwargs.setdefault("fg_color", COLOR_DANGER_FILL)
+        kwargs.setdefault("hover_color", COLOR_DANGER_FILL_HOVER)
+    return AppButton(
         parent,
         text=text,
         command=command,
@@ -331,58 +462,99 @@ class Tooltip:
             self._tip = None
 
 
+_MUTED_TREES: "weakref.WeakSet[ttk.Treeview]" = weakref.WeakSet()
+
+
+def tag_muted_rows(tree: ttk.Treeview) -> None:
+    """'muted' 태그 행을 흐리게 표시하고, 테마가 바뀌면 색도 따라가게 한다."""
+    _MUTED_TREES.add(tree)
+    tree.tag_configure("muted", foreground=themed(COLOR_MUTED_ROW))
+
+
+def _row_height() -> int:
+    """행 높이는 물리 픽셀 단위라 화면 배율을 직접 곱한다."""
+    try:
+        root = tk._default_root  # type: ignore[attr-defined]
+        return round(30 * root.winfo_fpixels("1i") / 96) if root else 30
+    except Exception:
+        return 30
+
+
 def apply_treeview_style(tree: ttk.Treeview | None = None) -> None:
-    """ttk Treeview 맑은 고딕 스타일 적용 (기본/CTk 스타일 모두)."""
+    """ttk 위젯(Treeview·버튼·라벨 등)에 현재 테마의 토큰을 적용한다."""
     style = ttk.Style()
-    mode = ctk.get_appearance_mode()
-    is_dark = mode == "Dark"
-    bg = "#24282d" if is_dark else "#ffffff"
-    fg = "#f8f9fa" if is_dark else "#212529"
-    head_bg = "#1a1d20" if is_dark else "#e9ecef"
-    select_bg = "#0d6efd"
     style.theme_use("clam")
+    card, fg = themed(COLOR_CARD_BG), themed(COLOR_FG)
+    neutral, border = themed(COLOR_NEUTRAL), themed(COLOR_CARD_BORDER)
+    font = (FONT_FAMILY, TK_FONT_PT)
+    font_bold = (FONT_FAMILY, TK_FONT_PT, "bold")
+
     style.configure(
-        "CTk.Treeview",
-        background=bg,
-        fieldbackground=bg,
+        ".",
+        background=card,
         foreground=fg,
-        rowheight=34,
-        borderwidth=0,
-        font=(FONT_FAMILY, 12),
+        font=font,
+        bordercolor=border,
+        lightcolor=border,
+        darkcolor=border,
+        troughcolor=themed(COLOR_BG),
+        focuscolor=themed(COLOR_ACCENT),
     )
+    style.configure("TLabelframe.Label", background=card, foreground=fg, font=font_bold)
+    style.configure("TButton", background=neutral, foreground=fg, padding=(8, 4))
     style.map(
-        "CTk.Treeview",
-        background=[("selected", select_bg)],
-        foreground=[("selected", "#ffffff")],
+        "TButton",
+        background=[("active", themed(COLOR_NEUTRAL_HOVER))],
+        foreground=[("disabled", themed(COLOR_DISABLED_FG))],
     )
-    style.configure(
-        "CTk.Treeview.Heading",
-        background=head_bg,
-        foreground=fg,
-        relief="flat",
-        font=(FONT_FAMILY, 12, "bold"),
-    )
-    style.configure(
-        "Treeview",
-        background=bg,
-        fieldbackground=bg,
-        foreground=fg,
-        rowheight=34,
-        borderwidth=0,
-        font=(FONT_FAMILY, 12),
-    )
-    style.map(
-        "Treeview",
-        background=[("selected", select_bg)],
-        foreground=[("selected", "#ffffff")],
-    )
-    style.configure(
-        "Treeview.Heading",
-        background=head_bg,
-        foreground=fg,
-        relief="flat",
-        font=(FONT_FAMILY, 12, "bold"),
-    )
+    style.configure("TRadiobutton", background=card, foreground=fg)
+    style.map("TRadiobutton", background=[("active", neutral)])
+    style.configure("TScrollbar", background=neutral, arrowcolor=fg)
+    style.map("TScrollbar", background=[("active", themed(COLOR_NEUTRAL_HOVER))])
+
+    for name in ("CTk.Treeview", "Treeview"):
+        style.configure(
+            name,
+            background=card,
+            fieldbackground=card,
+            foreground=fg,
+            rowheight=_row_height(),
+            borderwidth=0,
+            font=font,
+        )
+        style.map(
+            name,
+            background=[("selected", COLOR_ACCENT_FILL[0])],
+            foreground=[("selected", COLOR_ON_FILL[0])],
+        )
+        style.configure(
+            f"{name}.Heading",
+            background=neutral,
+            foreground=fg,
+            relief="flat",
+            font=font_bold,
+            padding=(6, 4),
+        )
+        style.map(
+            f"{name}.Heading",
+            background=[("active", themed(COLOR_NEUTRAL_HOVER))],
+        )
+    # 테두리 없는 영역만 남긴다 (clam 기본 3D 테두리 제거)
+    style.layout("CTk.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+    for item in list(_MUTED_TREES):
+        try:
+            item.tag_configure("muted", foreground=themed(COLOR_MUTED_ROW))
+        except tk.TclError:
+            continue
+
+
+class _AlignedTreeview(ttk.Treeview):
+    """열 제목을 그 열의 내용과 같은 쪽으로 정렬하는 Treeview."""
+
+    def column(self, column, option=None, **kw):
+        if "anchor" in kw:
+            self.heading(column, anchor=kw["anchor"])
+        return super().column(column, option, **kw)
 
 
 def create_scrolled_tree(
@@ -393,14 +565,21 @@ def create_scrolled_tree(
     *,
     padx: int = 10,
     pady: int = 8,
+    empty_text: str = "",
     **tree_kwargs,
 ) -> ttk.Treeview:
-    """CustomTkinter 스타일의 스크롤 Treeview를 생성합니다."""
-    wrapper = ctk.CTkFrame(parent, fg_color="transparent")
+    """스크롤 Treeview. 스크롤바는 넘칠 때만 보이고, 행이 없으면 empty_text 를 보여 준다."""
+    wrapper = ctk.CTkFrame(
+        parent,
+        fg_color=COLOR_CARD_BG,
+        border_width=1,
+        border_color=COLOR_CARD_BORDER,
+        corner_radius=0,
+    )
     wrapper.pack(fill="both", expand=True, padx=padx, pady=pady)
     wrapper.grid_rowconfigure(0, weight=1)
     wrapper.grid_columnconfigure(0, weight=1)
-    tree = ttk.Treeview(
+    tree = _AlignedTreeview(
         wrapper,
         columns=columns,
         show=show,
@@ -409,13 +588,133 @@ def create_scrolled_tree(
         **tree_kwargs,
     )
     apply_treeview_style(tree)
-    vsb = ttk.Scrollbar(wrapper, orient="vertical", command=tree.yview)
-    hsb = ttk.Scrollbar(wrapper, orient="horizontal", command=tree.xview)
-    tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
-    tree.grid(row=0, column=0, sticky="nsew")
-    vsb.grid(row=0, column=1, sticky="ns")
-    hsb.grid(row=1, column=0, sticky="ew")
+    for col in columns:
+        tree.heading(col, anchor="w")
+
+    empty = ctk.CTkLabel(
+        wrapper,
+        text=empty_text,
+        font=get_font(13),
+        text_color=COLOR_SECONDARY_FG,
+        fg_color=COLOR_CARD_BG,
+        justify="center",
+    )
+
+    def refresh_empty() -> None:
+        try:
+            if empty.cget("text") and not tree.get_children():
+                empty.configure(wraplength=max(200, wrapper.winfo_width() - 80))
+                empty.place(relx=0.5, rely=0.58, anchor="center")
+                empty.lift()
+            else:
+                empty.place_forget()
+        except tk.TclError:
+            pass
+
+    def set_empty_text(text: str) -> None:
+        empty.configure(text=text)
+        refresh_empty()
+
+    def auto_hide(bar: ctk.CTkScrollbar):
+        def update(first, last):
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                bar.grid_remove()
+            else:
+                bar.grid()
+            bar.set(first, last)
+            # 행을 넣고 뺄 때마다 yscrollcommand 가 불리므로 빈 상태도 여기서 맞춘다
+            tree.after_idle(refresh_empty)
+
+        return update
+
+    vsb = ctk.CTkScrollbar(wrapper, orientation="vertical", command=tree.yview)
+    hsb = ctk.CTkScrollbar(wrapper, orientation="horizontal", command=tree.xview)
+    tree.grid(row=0, column=0, sticky="nsew", padx=(1, 2), pady=(1, 2))
+    vsb.grid(row=0, column=1, sticky="ns", padx=(0, 1), pady=1)
+    hsb.grid(row=1, column=0, sticky="ew", padx=1)
+    tree.configure(yscrollcommand=auto_hide(vsb), xscrollcommand=auto_hide(hsb))
+    tree.set_empty_text = set_empty_text  # type: ignore[attr-defined]
+    tree.after_idle(refresh_empty)
     return tree
+
+
+# ----------------------------------------------------------------------
+# 키보드 접근
+# ----------------------------------------------------------------------
+
+
+def _bind_focus_ring(widget, canvas: tk.Misc, option: str, extra: dict) -> None:
+    """포커스를 받으면 테두리를 강조하고, 잃으면 원래 값으로 되돌린다."""
+    saved: dict = {}
+
+    def on_focus(_event=None):
+        try:
+            if not saved:
+                for key in (option, *extra):
+                    saved[key] = widget.cget(key)
+            widget.configure(**{option: COLOR_FG, **extra})
+        except (tk.TclError, ValueError):
+            saved.clear()
+
+    def on_blur(_event=None):
+        try:
+            if saved:
+                widget.configure(**saved)
+        except (tk.TclError, ValueError):
+            pass
+        saved.clear()
+
+    canvas.bind("<FocusIn>", on_focus, add="+")
+    canvas.bind("<FocusOut>", on_blur, add="+")
+
+
+def enable_keyboard_access(container: tk.Misc) -> None:
+    """CTk 버튼·체크박스·라디오·드롭다운을 Tab 으로 옮겨 다니고 Space/Enter 로 누르게 한다.
+
+    CTk 위젯은 기본적으로 포커스를 받지 않는다. 나중에 추가된 위젯을 위해 여러 번 불러도 된다.
+    """
+    specs = (
+        (ctk.CTkButton, "invoke", "border_color", {"border_width": 2}),
+        (ctk.CTkCheckBox, "toggle", "border_color", {}),
+        (ctk.CTkRadioButton, "invoke", "border_color", {}),
+        (ctk.CTkOptionMenu, "_clicked", "button_color", {}),
+    )
+    stack: list[tk.Misc] = [container]
+    while stack:
+        widget = stack.pop()
+        try:
+            # 탭 전환 버튼은 Ctrl+숫자로 다룬다 (내부 버튼 테두리를 건드리지 않는다)
+            if isinstance(widget, ctk.CTkSegmentedButton):
+                continue
+            stack.extend(widget.winfo_children())
+        except tk.TclError:
+            continue
+        for cls, action, option, extra in specs:
+            canvas = getattr(widget, "_canvas", None)
+            if not isinstance(widget, cls) or canvas is None:
+                continue
+            if getattr(widget, "_ws_keyboard", False):
+                break
+            widget._ws_keyboard = True  # type: ignore[attr-defined]
+
+            def focusable(_path=None, w=widget):
+                # Tk 는 takefocus 값으로 "0"/"1" 을 기대한다
+                try:
+                    return "0" if w.cget("state") == "disabled" else "1"
+                except (tk.TclError, ValueError):
+                    return "0"
+
+            canvas.configure(takefocus=canvas.register(focusable))
+
+            def run(_event=None, w=widget, name=action):
+                if w.cget("state") != "disabled":
+                    getattr(w, name)()
+                return "break"
+
+            canvas.bind("<space>", run, add="+")
+            canvas.bind("<Return>", run, add="+")
+            _bind_focus_ring(widget, canvas, option, extra)
+            break
 
 
 def create_scrollable_frame(parent) -> ctk.CTkScrollableFrame:

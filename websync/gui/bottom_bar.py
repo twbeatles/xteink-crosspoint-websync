@@ -12,13 +12,15 @@ from websync.gui.widgets import (
     COLOR_ACCENT,
     COLOR_CARD_BG,
     COLOR_DANGER,
-    COLOR_DANGER_HOVER,
+    COLOR_DANGER_FILL,
+    COLOR_DANGER_FILL_HOVER,
     COLOR_FG,
     COLOR_NEUTRAL,
     COLOR_NEUTRAL_HOVER,
     COLOR_SECONDARY_FG,
     COLOR_SUCCESS,
     COLOR_WARNING,
+    AppButton,
     CardFrame,
     Tooltip,
     get_font,
@@ -44,7 +46,8 @@ class BottomBar(ctk.CTkFrame):
     def __init__(self, parent, app):
         super().__init__(parent, fg_color="transparent")
         self.app = app
-        self._log_visible = True
+        self._log_visible = False
+        self._log_touched = False  # 사용자가 직접 접거나 펼쳤으면 자동으로 펼치지 않는다
         self._build_ui()
 
     def _build_ui(self):
@@ -52,14 +55,38 @@ class BottomBar(ctk.CTkFrame):
         action_card = CardFrame(self, fg_color=COLOR_CARD_BG)
         action_card.pack(fill="x", pady=(0, 6))
 
-        btn_row = ctk.CTkFrame(action_card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=10, pady=(10, 4))
+        # 어디로 보내는지와 연결 상태를 어느 탭에서나 보여 준다
+        target_row = ctk.CTkFrame(action_card, fg_color="transparent")
+        target_row.pack(fill="x", padx=12, pady=(8, 0))
+        self.target_label = ctk.CTkLabel(
+            target_row, text="", font=get_font(12, "bold"), anchor="w"
+        )
+        self.target_label.pack(side="left")
+        self.test_btn = make_button(
+            target_row,
+            t("gui.sync.test_conn"),
+            self.app.tab_sync._test_connection,
+            kind="secondary",
+            width=80,
+            height=26,
+        )
+        self.test_btn.pack(side="right")
+        self.target_state_label = ctk.CTkLabel(
+            target_row,
+            text="",
+            font=get_font(12),
+            text_color=COLOR_SECONDARY_FG,
+            anchor="w",
+        )
+        self.target_state_label.pack(side="left", padx=(10, 8))
 
-        self.sync_now_btn = ctk.CTkButton(
+        btn_row = ctk.CTkFrame(action_card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=10, pady=(6, 4))
+
+        self.sync_now_btn = AppButton(
             btn_row,
             text=t("gui.bottom.sync_now"),
             font=get_font(15, "bold"),
-            fg_color=COLOR_ACCENT,
             height=42,
             corner_radius=8,
             command=self.app._run_immediate_sync,
@@ -67,7 +94,7 @@ class BottomBar(ctk.CTkFrame):
         self.sync_now_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
         Tooltip(self.sync_now_btn, t("gui.bottom.sync_now_tip"))
 
-        self.preview_btn = ctk.CTkButton(
+        self.preview_btn = AppButton(
             btn_row,
             text=t("gui.bottom.preview"),
             font=get_font(13, "bold"),
@@ -82,12 +109,12 @@ class BottomBar(ctk.CTkFrame):
         Tooltip(self.preview_btn, t("gui.bottom.preview_tip"))
 
         # 취소 버튼은 작업 중에만 보인다 (대기 중 빨간 버튼이 눈에 띄지 않도록)
-        self.cancel_sync_btn = ctk.CTkButton(
+        self.cancel_sync_btn = AppButton(
             btn_row,
             text=t("gui.bottom.cancel"),
             font=get_font(13, "bold"),
-            fg_color=COLOR_DANGER,
-            hover_color=COLOR_DANGER_HOVER,
+            fg_color=COLOR_DANGER_FILL,
+            hover_color=COLOR_DANGER_FILL_HOVER,
             height=42,
             width=90,
             corner_radius=8,
@@ -109,15 +136,17 @@ class BottomBar(ctk.CTkFrame):
 
         self.log_toggle_btn = make_button(
             status_row,
-            t("gui.bottom.log_hide"),
-            self.toggle_log,
+            t("gui.bottom.log_show"),
+            self._on_log_toggle,
             kind="secondary",
             width=96,
             height=26,
         )
         self.log_toggle_btn.pack(side="right")
+        # 로그를 펼쳤을 때만 필요한 버튼
+        self.log_tools = ctk.CTkFrame(status_row, fg_color="transparent")
         make_button(
-            status_row,
+            self.log_tools,
             t("gui.bottom.log_clear"),
             self.clear_log,
             kind="secondary",
@@ -125,7 +154,7 @@ class BottomBar(ctk.CTkFrame):
             height=26,
         ).pack(side="right", padx=(0, 6))
         make_button(
-            status_row,
+            self.log_tools,
             t("gui.bottom.log_folder"),
             self._open_log_folder,
             kind="secondary",
@@ -139,14 +168,13 @@ class BottomBar(ctk.CTkFrame):
             mode="determinate",
             height=8,
             corner_radius=4,
-            progress_color=COLOR_ACCENT,
         )
         self.progress_bar.set(0)
-        self.progress_bar.pack(side="left", fill="x", expand=True, padx=(12, 12))
 
         # 로그 출력 구역 (접기/펼치기 가능 — 조작 버튼은 상태 줄에 있다)
         self.log_card = CardFrame(self)
-        self.log_card.pack(fill="both", expand=True)
+        if self._log_visible:
+            self.log_card.pack(fill="both", expand=True)
 
         self.log_txt = ctk.CTkTextbox(
             self.log_card,
@@ -175,14 +203,30 @@ class BottomBar(ctk.CTkFrame):
             self.cancel_sync_btn.configure(state="normal")
             if not self.cancel_sync_btn.winfo_ismapped():
                 self.cancel_sync_btn.pack(side="left")
+            if not self.progress_bar.winfo_manager():
+                self.progress_bar.pack(side="left", fill="x", expand=True, padx=12)
         else:
             self.cancel_sync_btn.configure(state="disabled")
             self.cancel_sync_btn.pack_forget()
+            self.progress_bar.pack_forget()
 
     def set_status(self, text: str, kind: str = "idle") -> None:
         color = _STATUS_COLORS.get(kind, COLOR_SECONDARY_FG)
         try:
             self.status_label.configure(text=text, text_color=color)
+            # 상태 문구가 로그를 보라고 안내하는 경우 로그를 바로 보여 준다
+            if kind == "error" and not self._log_visible and not self._log_touched:
+                self.toggle_log()
+        except tk.TclError:
+            pass
+
+    def set_target(self, name: str, state: str, kind: str = "idle") -> None:
+        """받을 기기 이름과 연결 상태."""
+        try:
+            self.target_label.configure(text=name)
+            self.target_state_label.configure(
+                text=state, text_color=_STATUS_COLORS.get(kind, COLOR_SECONDARY_FG)
+            )
         except tk.TclError:
             pass
 
@@ -196,13 +240,19 @@ class BottomBar(ctk.CTkFrame):
     # 로그 영역
     # ------------------------------------------------------------------
 
+    def _on_log_toggle(self) -> None:
+        self._log_touched = True
+        self.toggle_log()
+
     def toggle_log(self) -> None:
         self._log_visible = not self._log_visible
         if self._log_visible:
             self.log_card.pack(fill="both", expand=True)
+            self.log_tools.pack(side="right")
             self.log_toggle_btn.configure(text=t("gui.bottom.log_hide"))
         else:
             self.log_card.pack_forget()
+            self.log_tools.pack_forget()
             self.log_toggle_btn.configure(text=t("gui.bottom.log_show"))
 
     def clear_log(self) -> None:

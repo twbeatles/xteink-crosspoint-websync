@@ -20,8 +20,11 @@ from websync.gui.widgets import (
     COLOR_ACCENT,
     COLOR_DANGER,
     COLOR_FG,
+    COLOR_NEUTRAL,
+    COLOR_NEUTRAL_HOVER,
     COLOR_SECONDARY_FG,
     COLOR_SUCCESS,
+    AppButton,
     CardFrame,
     get_font,
 )
@@ -74,21 +77,25 @@ class SettingsBackupSyncMixin:
         ).grid(row=2, column=0, padx=(0, 6), pady=6, sticky="w")
         self.backup_folder_entry = ctk.CTkEntry(inner, font=get_font(12), height=34)
         self.backup_folder_entry.grid(row=2, column=1, padx=4, pady=6, sticky="we")
-        ctk.CTkButton(
+        AppButton(
             inner,
             text=t("gui.settings.backup.browse_btn"),
             font=get_font(12),
             width=90,
             height=34,
+            fg_color=COLOR_NEUTRAL,
+            hover_color=COLOR_NEUTRAL_HOVER,
+            text_color=COLOR_FG,
             command=self._browse_backup_folder,
         ).grid(row=2, column=2, padx=4, pady=6)
-        ctk.CTkButton(
+        AppButton(
             inner,
             text=t("gui.settings.backup.open_btn"),
             font=get_font(12),
             width=90,
             height=34,
-            fg_color=("#e9ecef", "#343a40"),
+            fg_color=COLOR_NEUTRAL,
+            hover_color=COLOR_NEUTRAL_HOVER,
             text_color=COLOR_FG,
             command=self._open_backup_folder,
         ).grid(row=2, column=3, padx=4, pady=6)
@@ -141,12 +148,10 @@ class SettingsBackupSyncMixin:
         btn_row = ctk.CTkFrame(card, fg_color="transparent")
         btn_row.pack(fill="x", padx=12, pady=(0, 8))
 
-        ctk.CTkButton(
+        AppButton(
             btn_row,
             text=t("gui.settings.backup.sync_now"),
             font=get_font(13, "bold"),
-            fg_color=COLOR_ACCENT[0],
-            hover_color=COLOR_ACCENT[1],
             height=38,
             command=self._run_backup_sync_now,
         ).pack(side="left", padx=4)
@@ -242,10 +247,10 @@ class SettingsBackupSyncMixin:
 
         if bs.get("enabled") and last:
             text = t("gui.settings.backup.status_last", last=last, mode=mode_label)
-            color = COLOR_SUCCESS[0]
+            color = COLOR_SUCCESS
         elif bs.get("enabled") and bs.get("folder"):
             text = t("gui.settings.backup.status_enabled", mode=mode_label)
-            color = COLOR_ACCENT[0]
+            color = COLOR_ACCENT
         else:
             text = t("gui.settings.backup.status_off")
             color = COLOR_SECONDARY_FG
@@ -263,7 +268,7 @@ class SettingsBackupSyncMixin:
             return
 
         self.backup_status_label.configure(
-            text=t("gui.settings.backup.syncing"), text_color=COLOR_ACCENT[0]
+            text=t("gui.settings.backup.syncing"), text_color=COLOR_ACCENT
         )
         self.app._log_message(t("gui.settings.backup.log_sync"))
 
@@ -299,7 +304,7 @@ class SettingsBackupSyncMixin:
                         )
                         self.backup_status_label.configure(
                             text=msg or t("gui.settings.backup.sync_fail"),
-                            text_color=COLOR_DANGER[0],
+                            text_color=COLOR_DANGER,
                         )
 
                 self.app.root.after(0, done)
@@ -310,7 +315,7 @@ class SettingsBackupSyncMixin:
                         t("gui.settings.backup.sync_error_title"), str(e)
                     )
                     self.backup_status_label.configure(
-                        text=str(e), text_color=COLOR_DANGER[0]
+                        text=str(e), text_color=COLOR_DANGER
                     )
 
                 self.app.root.after(0, err)

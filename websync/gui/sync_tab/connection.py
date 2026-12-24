@@ -5,7 +5,12 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from websync.gui.widgets import COLOR_DANGER, COLOR_SUCCESS, COLOR_WARNING
+from websync.gui.widgets import (
+    COLOR_ACCENT,
+    COLOR_DANGER,
+    COLOR_SUCCESS,
+    COLOR_WARNING,
+)
 from websync.i18n import t
 
 
@@ -15,9 +20,12 @@ class SyncConnectionMixin:
         if hasattr(self.app, "_save_ui_settings") and not self.app._save_ui_settings():
             return
         self.conn_status_label.configure(
-            text=t("gui.sync.connecting"), text_color=COLOR_WARNING[0]
+            text=t("gui.sync.connecting"), text_color=COLOR_ACCENT
         )
-        self.test_conn_btn.configure(state="disabled")
+        self.conn_hint_label.grid_forget()
+        self._set_test_buttons("disabled")
+        self._conn_state = "busy"
+        self.refresh_target_summary()
 
         def task():
             uploader = self.app._make_uploader()
@@ -31,19 +39,28 @@ class SyncConnectionMixin:
 
     def _test_connection_finished(self, results: list[tuple[str, str, bool]]):
         if not self.app._sync_busy:
-            self.test_conn_btn.configure(state="normal")
+            self._set_test_buttons("normal")
+        ok_total = sum(1 for _, _, ok in results if ok)
+        self._conn_state = (
+            "failed"
+            if not ok_total
+            else "ok"
+            if ok_total == len(results)
+            else "partial"
+        )
         if not results:
             self.conn_status_label.configure(
-                text=t("gui.sync.no_devices"), text_color=COLOR_DANGER[0]
+                text=t("gui.sync.no_devices"), text_color=COLOR_DANGER
             )
             self._set_conn_ok(False)
+            self.refresh_target_summary()
             return
         ok_count = sum(1 for _, _, ok in results if ok)
         self._set_conn_ok(ok_count > 0)
         if ok_count == len(results):
             self.conn_status_label.configure(
                 text=t("gui.sync.all_connected", count=len(results)),
-                text_color=COLOR_SUCCESS[0],
+                text_color=COLOR_SUCCESS,
             )
         elif ok_count > 0:
             failed = [name for name, _, ok in results if not ok]
@@ -54,17 +71,27 @@ class SyncConnectionMixin:
                     total=len(results),
                     failed=", ".join(failed),
                 ),
-                text_color=COLOR_WARNING[0],
+                text_color=COLOR_WARNING,
             )
         else:
             self.conn_status_label.configure(
-                text=t("gui.sync.all_failed"), text_color=COLOR_DANGER[0]
+                text=t("gui.sync.all_failed"), text_color=COLOR_DANGER
             )
         for name, ip, ok in results:
             status = "✅" if ok else "❌"
             self.app._log_message(f"   {status} [{name}] {ip}")
         if ok_count == 0:
             self.app._log_message(t("gui.sync.conn_fail_hint"))
+            self.conn_hint_label.grid(
+                row=1, column=1, columnspan=3, padx=4, pady=(0, 6), sticky="w"
+            )
+        self.refresh_target_summary()
+
+    def _set_test_buttons(self, state: str) -> None:
+        self.test_conn_btn.configure(state=state)
+        bar_btn = getattr(getattr(self.app, "bottom_bar", None), "test_btn", None)
+        if bar_btn is not None:
+            bar_btn.configure(state=state)
 
     def _set_conn_ok(self, ok: bool) -> None:
         self._conn_ok = ok

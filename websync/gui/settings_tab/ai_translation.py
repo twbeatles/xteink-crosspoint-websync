@@ -9,7 +9,7 @@ from websync.i18n import t
 
 
 class SettingsAiTranslationMixin:
-    def _save_ai_settings(self):
+    def _save_ai_settings(self, *, silent: bool = False):
         config = self.service.config
         config["ai_summary"] = {
             "enabled": self.ai_enabled_var.get(),
@@ -22,9 +22,12 @@ class SettingsAiTranslationMixin:
         }
         if not self.app._safe_save_config(config):
             return
+        if silent:
+            self.app._set_status(t("gui.settings.ai.saved"), "ok")
+            return
         messagebox.showinfo(t("gui.settings.saved_title"), t("gui.settings.ai.saved"))
 
-    def _save_trans_settings(self):
+    def _save_trans_settings(self, *, silent: bool = False):
         config = self.service.config
         # provider=libretranslate 일 때만 입력값 사용, 아니면 기존값 유지
         if self.trans_provider_cb.get() == "libretranslate":
@@ -41,9 +44,16 @@ class SettingsAiTranslationMixin:
         }
         if not self.app._safe_save_config(config):
             return
+        if silent:
+            self.app._set_status(t("gui.settings.trans.saved"), "ok")
+            return
         messagebox.showinfo(
             t("gui.settings.saved_title"), t("gui.settings.trans.saved")
         )
+
+    def _on_trans_provider_changed(self, _choice=None) -> None:
+        self._update_trans_key_state()
+        self._save_trans_settings(silent=True)
 
     # ------------------------------------------------------------------
     # N5: 시크릿 입력 보기/숨기기 토글

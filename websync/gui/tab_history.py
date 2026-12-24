@@ -16,12 +16,12 @@ from websync.backup.format import (
 from websync.db.history import SyncHistoryDbError, format_synced_at_local
 from websync.gui.widgets import (
     COLOR_DANGER,
-    COLOR_FG,
-    COLOR_WARNING,
+    COLOR_SECONDARY_FG,
     CardFrame,
-    create_scrollable_frame,
+    Tooltip,
     create_scrolled_tree,
     get_font,
+    make_button,
 )
 from websync.i18n import t
 
@@ -39,87 +39,117 @@ class HistoryTab(ctk.CTkFrame):
         self._build_ui()
 
     def _build_ui(self):
-        body = create_scrollable_frame(self)
-
-        ctrl_card = CardFrame(body)
-        ctrl_card.pack(fill="x", padx=8, pady=6)
-
-        btn_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=12, pady=10)
-
-        ctk.CTkButton(
-            btn_row,
-            text=t("gui.history.refresh"),
-            font=get_font(12, "bold"),
-            width=105,
-            height=34,
-            command=self._refresh_history,
-        ).pack(side="left", padx=3)
-        ctk.CTkButton(
-            btn_row,
-            text=t("gui.history.delete_selected"),
-            font=get_font(12),
-            width=165,
-            height=34,
-            fg_color=("#e9ecef", "#343a40"),
-            text_color=COLOR_FG,
-            command=self._delete_history_entry,
-        ).pack(side="left", padx=3)
-        ctk.CTkButton(
-            btn_row,
-            text=t("gui.history.clear_all"),
-            font=get_font(12, "bold"),
-            width=120,
-            height=34,
-            fg_color=COLOR_DANGER[0],
-            hover_color=COLOR_DANGER[1],
-            command=self._clear_all_history,
-        ).pack(side="left", padx=3)
-
-        ctk.CTkButton(
-            btn_row,
-            text=t("gui.history.export_json"),
-            font=get_font(12),
-            width=120,
-            height=34,
-            fg_color=("#e9ecef", "#343a40"),
-            text_color=COLOR_FG,
-            command=self._export_history_json,
-        ).pack(side="right", padx=3)
-        ctk.CTkButton(
-            btn_row,
-            text=t("gui.history.import_json"),
-            font=get_font(12),
-            width=120,
-            height=34,
-            fg_color=("#e9ecef", "#343a40"),
-            text_color=COLOR_FG,
-            command=self._import_history_json,
-        ).pack(side="right", padx=3)
+        # 목록이 남은 높이를 모두 쓴다 (탭 전체를 스크롤하면 목록과 이중 스크롤이 된다)
+        card = CardFrame(
+            self, title=t("gui.history.card_title"), subtitle=t("gui.history.card_sub")
+        )
+        card.pack(fill="both", expand=True, padx=8, pady=6)
 
         self.history_count_label = ctk.CTkLabel(
-            ctrl_card, text="", font=get_font(13, "bold"), text_color=COLOR_WARNING[0]
+            card.header_right,
+            text="",
+            font=get_font(12, "bold"),
+            text_color=COLOR_SECONDARY_FG,
         )
-        self.history_count_label.pack(anchor="e", padx=12, pady=(0, 8))
+        self.history_count_label.pack(side="right")
 
-        hist_card = CardFrame(
-            body, title=t("gui.history.card_title"), subtitle=t("gui.history.card_sub")
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(fill="x", padx=12, pady=(0, 2))
+
+        make_button(
+            btn_row,
+            t("gui.history.refresh"),
+            self._refresh_history,
+            kind="secondary",
+            width=90,
+        ).pack(side="left", padx=(0, 4))
+        self.delete_btn = make_button(
+            btn_row,
+            t("gui.history.delete_selected"),
+            self._delete_history_entry,
+            kind="secondary",
+            width=165,
+            state="disabled",
         )
-        hist_card.pack(fill="x", padx=8, pady=6)
+        self.delete_btn.pack(side="left", padx=4)
+        Tooltip(self.delete_btn, t("gui.history.delete_tip"))
 
-        h_columns = ("site", "title", "synced_at", "url")
+        make_button(
+            btn_row,
+            t("gui.history.clear_all"),
+            self._clear_all_history,
+            kind="secondary",
+            width=100,
+            text_color=COLOR_DANGER,
+        ).pack(side="right", padx=(16, 0))
+        make_button(
+            btn_row,
+            t("gui.history.export_json"),
+            self._export_history_json,
+            kind="secondary",
+            width=110,
+        ).pack(side="right", padx=4)
+        make_button(
+            btn_row,
+            t("gui.history.import_json"),
+            self._import_history_json,
+            kind="secondary",
+            width=110,
+        ).pack(side="right", padx=4)
+
+        h_columns = ("site", "title", "device", "synced_at", "url")
         self.hist_tree = create_scrolled_tree(
-            hist_card, h_columns, height=10, selectmode="extended"
+            card,
+            h_columns,
+            height=6,
+            selectmode="extended",
+            empty_text=t("gui.history.empty"),
         )
         self.hist_tree.heading("site", text=t("gui.history.col_site"))
         self.hist_tree.heading("title", text=t("gui.history.col_title"))
+        self.hist_tree.heading("device", text=t("gui.history.col_device"))
         self.hist_tree.heading("synced_at", text=t("gui.history.col_synced_at"))
         self.hist_tree.heading("url", text="URL")
-        self.hist_tree.column("site", width=130, minwidth=80, anchor="w")
-        self.hist_tree.column("title", width=300, minwidth=120, anchor="w")
-        self.hist_tree.column("synced_at", width=150, minwidth=100, anchor="center")
-        self.hist_tree.column("url", width=250, minwidth=120, anchor="w")
+        self.hist_tree.column("site", width=100, minwidth=80, anchor="w")
+        self.hist_tree.column("title", width=230, minwidth=140, anchor="w")
+        self.hist_tree.column("device", width=100, minwidth=80, anchor="w")
+        self.hist_tree.column(
+            "synced_at", width=150, minwidth=130, anchor="w", stretch=False
+        )
+        self.hist_tree.column("url", width=110, minwidth=100, anchor="w")
         self.hist_tree.bind("<Double-1>", self._on_history_double_click)
+        self.hist_tree.bind("<Delete>", lambda _e: self._delete_history_entry())
+        self.hist_tree.bind(
+            "<<TreeviewSelect>>", lambda _e: self._update_delete_state()
+        )
+
+    def _update_delete_state(self) -> None:
+        self.delete_btn.configure(
+            state="normal" if self.hist_tree.selection() else "disabled"
+        )
+
+    def _device_names(self) -> dict[str, str]:
+        """이력 키(안정 ID·별칭·주소) → 등록된 기기 이름."""
+        config = self.service.config
+        names: dict[str, str] = {}
+        for target in self.app._make_uploader()._build_target_list():
+            for key in (target.get("ip"), target.get("id"), target.get("history_key")):
+                if key:
+                    names[key] = target["name"]
+        primary = names.get(config.get("x3_primary_device_id") or "")
+        if primary:
+            for alias in config.get("x3_primary_device_alias_ids") or []:
+                names.setdefault(alias, primary)
+        for dev in config.get("x3_devices") or []:
+            for alias in dev.get("alias_ids") or []:
+                names.setdefault(alias, dev.get("name") or alias)
+        return names
+
+    @staticmethod
+    def _describe_devices(raw: str, names: dict[str, str]) -> str:
+        """쉼표로 이은 이력 키를 이름으로 바꾸고 중복을 없앤다."""
+        labels = [names.get(k, k) for k in (raw or "").split(",") if k]
+        return ", ".join(dict.fromkeys(labels))
 
     def _on_history_double_click(self, _event=None):
         selected = self.hist_tree.selection()
@@ -130,6 +160,7 @@ class HistoryTab(ctk.CTkFrame):
             return
         self.app.root.clipboard_clear()
         self.app.root.clipboard_append(url)
+        self.app._set_status(t("gui.history.url_copied"), "ok")
         self.app._log_message(
             t(
                 "gui.history.log_url_copied",
@@ -149,6 +180,7 @@ class HistoryTab(ctk.CTkFrame):
             messagebox.showerror(t("gui.history.load_fail_title"), str(e))
             self.history_count_label.configure(text=t("gui.history.load_fail"))
             return
+        names = self._device_names()
         for row in rows:
             url = row[0]
             site_name = row[1] if len(row) > 1 else ""
@@ -157,18 +189,20 @@ class HistoryTab(ctk.CTkFrame):
             devices = row[4] if len(row) > 4 else ""
             iid = hashlib.sha256((url or "").encode("utf-8")).hexdigest()[:24]
             self._history_url_by_iid[iid] = url
-            display_title = title or ""
-            if devices:
-                display_title = (
-                    f"{display_title} [{devices}]" if display_title else f"[{devices}]"
-                )
             self.hist_tree.insert(
                 "",
                 "end",
                 iid=iid,
-                values=(site_name or "", display_title, synced_at or "", url or ""),
+                values=(
+                    site_name or "",
+                    title or "",
+                    self._describe_devices(devices, names),
+                    synced_at or "",
+                    url or "",
+                ),
             )
         self.history_count_label.configure(text=t("gui.history.count", count=count))
+        self._update_delete_state()
 
     def _delete_history_entry(self):
         selected = self.hist_tree.selection()

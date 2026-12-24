@@ -205,7 +205,7 @@ class SyncEpubOptionsMixin:
         ctk.CTkLabel(
             card,
             text=t("gui.epub.hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
             justify="left",

@@ -3,6 +3,7 @@ from __future__ import annotations
 from tkinter import messagebox
 
 from websync.gui.widgets import (
+    COLOR_ACCENT,
     COLOR_DANGER,
     COLOR_SUCCESS,
     COLOR_WARNING,
@@ -42,7 +43,7 @@ class DeviceFilesBrowserMixin:
         if not labels:
             self.device_cb.set("")
             self.status_label.configure(
-                text=t("gui.device.no_devices"), text_color=COLOR_DANGER[0]
+                text=t("gui.device.no_devices"), text_color=COLOR_DANGER
             )
             return
         idx = 0
@@ -76,6 +77,8 @@ class DeviceFilesBrowserMixin:
         for btn in self._action_buttons:
             btn.configure(state=state)
         self.device_cb.configure(state="disabled" if busy else "normal")
+        if not busy:
+            self._update_action_buttons()
 
     # ------------------------------------------------------------------
     # 목록 로드
@@ -95,7 +98,7 @@ class DeviceFilesBrowserMixin:
         self.path_var.set(path)
         self._set_busy(True)
         self.status_label.configure(
-            text=t("gui.device.loading"), text_color=COLOR_WARNING[0]
+            text=t("gui.device.loading"), text_color=COLOR_ACCENT
         )
         self.app._log_message(t("gui.device.log_list_request", ip=ip, path=path))
 
@@ -136,16 +139,14 @@ class DeviceFilesBrowserMixin:
         self._set_busy(False)
         if err:
             self.status_label.configure(
-                text=t("gui.device.connect_fail"), text_color=COLOR_DANGER[0]
+                text=t("gui.device.connect_fail"), text_color=COLOR_DANGER
             )
             self._all_items = []
+            # 기기가 꺼져 있거나 모드가 아닌 경우가 대부분이라 창 대신 목록 자리에서 안내한다
+            self.file_tree.set_empty_text(t("gui.device.list_fail_body", ip=ip, err=err))
             self._fill_tree([])
             self.summary_label.configure(text="")
             self.app._log_message(t("gui.device.log_list_fail", ip=ip, err=err))
-            messagebox.showerror(
-                t("gui.device.list_fail_title"),
-                t("gui.device.list_fail_body", ip=ip, err=err),
-            )
             return
 
         self._current_path = path
@@ -153,11 +154,11 @@ class DeviceFilesBrowserMixin:
         self._all_items = items
         self._apply_filter_to_tree()
         if status_ok:
-            self.status_label.configure(text=status_text, text_color=COLOR_SUCCESS[0])
+            self.status_label.configure(text=status_text, text_color=COLOR_SUCCESS)
         else:
             self.status_label.configure(
                 text=status_text or t("gui.device.connected_no_status"),
-                text_color=COLOR_WARNING[0],
+                text_color=COLOR_WARNING,
             )
         self.app._log_message(
             t("gui.device.log_list_ok", ip=ip, path=path, count=len(items))
@@ -173,6 +174,11 @@ class DeviceFilesBrowserMixin:
             if q and q not in (item.get("name") or "").lower():
                 continue
             filtered.append(item)
+        self.file_tree.set_empty_text(
+            t("gui.device.empty_filtered")
+            if self._all_items
+            else t("gui.device.empty_folder")
+        )
         self._fill_tree(filtered)
 
         file_count = sum(1 for i in filtered if not i.get("isDirectory"))
@@ -208,6 +214,7 @@ class DeviceFilesBrowserMixin:
             self.file_tree.insert(
                 "", "end", iid=iid, values=(kind, item.get("name", ""), size_s)
             )
+        self._update_action_buttons()
 
     # ------------------------------------------------------------------
     # 탐색
@@ -223,6 +230,8 @@ class DeviceFilesBrowserMixin:
         self.refresh()
 
     def _on_double_click(self, _event=None) -> None:
+        if self._busy:
+            return
         selected = self.file_tree.selection()
         if not selected:
             return

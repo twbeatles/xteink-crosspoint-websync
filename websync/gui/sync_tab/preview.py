@@ -17,6 +17,7 @@ from websync.gui.widgets import (
     get_font,
     make_button,
     setup_dialog,
+    tag_muted_rows,
 )
 from websync.i18n import t
 from websync.pipeline.statuses import CANCELLED, DB_ERROR, ERRORS, FAILED, NO_SITES
@@ -145,7 +146,7 @@ class SyncPreviewMixin:
         tree.column("site", width=140, anchor="w")
         tree.column("title", width=420, anchor="w")
         tree.column("url", width=220, anchor="w")
-        tree.tag_configure("unchecked", foreground="#9aa0a6")
+        tag_muted_rows(tree)
 
         detail_title = ctk.CTkLabel(
             detail_host, text="", font=get_font(13, "bold"), anchor="w", justify="left"
@@ -179,10 +180,10 @@ class SyncPreviewMixin:
             )
             iid = str(idx)
             if tree.exists(iid):
-                tree.item(iid, values=values, tags=() if on else ("unchecked",))
+                tree.item(iid, values=values, tags=() if on else ("muted",))
             else:
                 tree.insert(
-                    "", "end", iid=iid, values=values, tags=() if on else ("unchecked",)
+                    "", "end", iid=iid, values=values, tags=() if on else ("muted",)
                 )
 
         for i in range(len(articles)):
@@ -273,7 +274,7 @@ class SyncPreviewMixin:
         ctk.CTkLabel(
             btn_bar,
             text=t("gui.preview.keys_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
         ).pack(side="left", padx=10)
         send_btn = make_button(

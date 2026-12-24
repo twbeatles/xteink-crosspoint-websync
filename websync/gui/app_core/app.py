@@ -11,7 +11,11 @@ from websync.gui.app_core.config_sync import AppConfigSyncMixin
 from websync.gui.app_core.helpers import AppHelpersMixin
 from websync.gui.app_core.layout import AppLayoutMixin
 from websync.gui.app_core.sync_control import AppSyncControlMixin
-from websync.gui.widgets import FONT_FAMILY, apply_global_fonts
+from websync.gui.widgets import (
+    FONT_FAMILY,
+    apply_global_fonts,
+    apply_treeview_style,
+)
 from websync.i18n import t
 from websync.integrations.calibre import CalibreManager
 from websync.pipeline.service import SyncService
@@ -50,12 +54,13 @@ class SyncAppGui(
         # 테마 모드 설정 (config에서 불러온 값 또는 System)
         appearance_mode = self.service.config.get("appearance_mode", "System")
         ctk.set_appearance_mode(appearance_mode)
-        ctk.set_default_color_theme("blue")
+        # OS 테마를 따라갈 때도 ttk 표 색이 함께 바뀌게 한다
+        ctk.AppearanceModeTracker.add(lambda _mode: apply_treeview_style())
 
         # 고 DPI 대응 창 크기
         init_w, init_h = self._preferred_window_size()
         self.root.geometry(f"{init_w}x{init_h}")
-        self.root.minsize(780, 640)
+        self.root.minsize(min(780, init_w), min(560, init_h))
         self.root.resizable(True, True)
 
         self._sync_busy = False

@@ -15,11 +15,12 @@ from websync.gui.settings_tab.updater import SettingsUpdaterMixin
 from websync.gui.settings_tab.watch import SettingsWatchMixin
 from websync.gui.widgets import (
     COLOR_ACCENT,
-    COLOR_DANGER,
     COLOR_SECONDARY_FG,
+    AppButton,
     CardFrame,
     create_scrollable_frame,
     get_font,
+    make_button,
 )
 from websync.i18n import t
 
@@ -58,9 +59,13 @@ class SettingsTab(
         ctk.CTkLabel(
             theme_inner, text=t("settings.theme_label"), font=get_font(13)
         ).grid(row=0, column=0, padx=(0, 8), pady=4, sticky="w")
+        self._theme_label_to_mode = {
+            t(f"settings.theme_mode.{mode.lower()}"): mode
+            for mode in ("System", "Light", "Dark")
+        }
         self.app_theme_menu = ctk.CTkOptionMenu(
             theme_inner,
-            values=["System", "Dark", "Light"],
+            values=list(self._theme_label_to_mode),
             dropdown_font=get_font(12),
             font=get_font(12),
             width=130,
@@ -68,7 +73,9 @@ class SettingsTab(
         )
         self.app_theme_menu.grid(row=0, column=1, padx=4, pady=4, sticky="w")
         curr_mode = self.service.config.get("appearance_mode", "System")
-        self.app_theme_menu.set(curr_mode)
+        if curr_mode not in self._theme_label_to_mode.values():
+            curr_mode = "System"
+        self.app_theme_menu.set(t(f"settings.theme_mode.{curr_mode.lower()}"))
 
         ctk.CTkLabel(
             theme_inner, text=t("settings.language.label"), font=get_font(13)
@@ -117,7 +124,7 @@ class SettingsTab(
         self.opds_port_sp.grid(row=0, column=1, padx=4, pady=6, sticky="w")
         self.opds_port_sp.insert(0, "8765")
 
-        self.opds_start_btn = ctk.CTkButton(
+        self.opds_start_btn = AppButton(
             opds_inner,
             text=t("gui.settings.server_start"),
             font=get_font(12, "bold"),
@@ -130,7 +137,7 @@ class SettingsTab(
         self.opds_status_label = ctk.CTkLabel(
             opds_inner,
             text=t("gui.settings.stopped"),
-            text_color=COLOR_DANGER[0],
+            text_color=COLOR_SECONDARY_FG,
             font=get_font(13, "bold"),
         )
         self.opds_status_label.grid(row=0, column=3, padx=8, pady=6, sticky="w")
@@ -139,7 +146,7 @@ class SettingsTab(
             opds_inner,
             text="",
             font=get_font(12),
-            text_color=COLOR_ACCENT[0],
+            text_color=COLOR_ACCENT,
             cursor="hand2",
         )
         self.opds_url_label.grid(
@@ -196,7 +203,7 @@ class SettingsTab(
         self.web_port_sp.grid(row=0, column=1, padx=4, pady=6, sticky="w")
         self.web_port_sp.insert(0, "8766")
 
-        self.web_start_btn = ctk.CTkButton(
+        self.web_start_btn = AppButton(
             web_inner,
             text=t("gui.settings.server_start"),
             font=get_font(12, "bold"),
@@ -209,7 +216,7 @@ class SettingsTab(
         self.web_status_label = ctk.CTkLabel(
             web_inner,
             text=t("gui.settings.stopped"),
-            text_color=COLOR_DANGER[0],
+            text_color=COLOR_SECONDARY_FG,
             font=get_font(13, "bold"),
         )
         self.web_status_label.grid(row=0, column=3, padx=8, pady=6, sticky="w")
@@ -218,7 +225,7 @@ class SettingsTab(
             web_inner,
             text="",
             font=get_font(12),
-            text_color=COLOR_ACCENT[0],
+            text_color=COLOR_ACCENT,
             cursor="hand2",
         )
         self.web_url_label.grid(
@@ -272,15 +279,15 @@ class SettingsTab(
         self.watch_dir_entry = ctk.CTkEntry(watch_inner, font=get_font(12), height=34)
         self.watch_dir_entry.grid(row=0, column=1, padx=4, pady=6, sticky="we")
 
-        ctk.CTkButton(
+        make_button(
             watch_inner,
-            text=t("gui.settings.watch.browse_btn"),
-            font=get_font(12),
+            t("gui.settings.watch.browse_btn"),
+            self._browse_watch_dir,
+            kind="secondary",
             width=90,
             height=34,
-            command=self._browse_watch_dir,
         ).grid(row=0, column=2, padx=4, pady=6)
-        self.watch_start_btn = ctk.CTkButton(
+        self.watch_start_btn = AppButton(
             watch_inner,
             text=t("gui.settings.watch.start_btn"),
             font=get_font(12, "bold"),
@@ -293,7 +300,7 @@ class SettingsTab(
         self.watch_status_label = ctk.CTkLabel(
             watch_inner,
             text=t("gui.settings.watch.stopped"),
-            text_color=COLOR_DANGER[0],
+            text_color=COLOR_SECONDARY_FG,
             font=get_font(12),
         )
         self.watch_status_label.grid(
@@ -318,6 +325,7 @@ class SettingsTab(
             text=t("gui.settings.ai.enable"),
             font=get_font(12),
             variable=self.ai_enabled_var,
+            command=lambda: self._save_ai_settings(silent=True),
         ).grid(row=0, column=0, padx=(0, 8), pady=6, sticky="w")
 
         ctk.CTkLabel(ai_inner, text=t("gui.settings.provider"), font=get_font(13)).grid(
@@ -329,6 +337,7 @@ class SettingsTab(
             font=get_font(12),
             dropdown_font=get_font(12),
             width=120,
+            command=lambda _v: self._save_ai_settings(silent=True),
         )
         self.ai_provider_cb.grid(row=0, column=2, padx=4, pady=6, sticky="w")
         self.ai_provider_cb.set("openai")
@@ -351,13 +360,13 @@ class SettingsTab(
             variable=self.ai_key_show_var,
             command=self._toggle_ai_key_visibility,
         ).grid(row=1, column=3, padx=6, pady=6)
-        ctk.CTkButton(
+        make_button(
             ai_inner,
-            text=t("gui.settings.save"),
-            font=get_font(12, "bold"),
+            t("gui.settings.save"),
+            self._save_ai_settings,
+            kind="secondary",
             width=75,
             height=34,
-            command=self._save_ai_settings,
         ).grid(row=1, column=4, padx=6, pady=6)
 
         # 6. 번역 카드
@@ -377,6 +386,7 @@ class SettingsTab(
             text=t("gui.settings.trans.enable"),
             font=get_font(12),
             variable=self.trans_enabled_var,
+            command=lambda: self._save_trans_settings(silent=True),
         ).grid(row=0, column=0, padx=(0, 8), pady=6, sticky="w")
 
         ctk.CTkLabel(
@@ -388,18 +398,18 @@ class SettingsTab(
             font=get_font(12),
             dropdown_font=get_font(12),
             width=140,
-            command=lambda _v: self._update_trans_key_state(),
+            command=self._on_trans_provider_changed,
         )
         self.trans_provider_cb.grid(row=0, column=2, padx=4, pady=6, sticky="w")
         self.trans_provider_cb.set("googletrans")
 
-        ctk.CTkButton(
+        make_button(
             trans_inner,
-            text=t("gui.settings.save"),
-            font=get_font(12, "bold"),
+            t("gui.settings.save"),
+            self._save_trans_settings,
+            kind="secondary",
             width=75,
             height=34,
-            command=self._save_trans_settings,
         ).grid(row=0, column=3, padx=6, pady=6)
 
         ctk.CTkLabel(
@@ -435,12 +445,12 @@ class SettingsTab(
         log_inner = ctk.CTkFrame(log_card, fg_color="transparent")
         log_inner.pack(fill="x", padx=12, pady=10)
 
-        ctk.CTkButton(
+        make_button(
             log_inner,
-            text=t("gui.settings.log.open"),
-            font=get_font(12),
+            t("gui.settings.log.open"),
+            self._open_log_folder,
+            kind="secondary",
             height=34,
-            command=self._open_log_folder,
         ).pack(side="left", padx=(0, 8))
         ctk.CTkLabel(
             log_inner,
@@ -451,10 +461,11 @@ class SettingsTab(
 
     def _on_app_theme_changed(self, choice: str):
         """CustomTkinter 테마 변경 콜백."""
-        ctk.set_appearance_mode(choice)
+        mode = self._theme_label_to_mode.get(choice, "System")
+        ctk.set_appearance_mode(mode)
         try:
             self.service.config = self.service.config_manager.patch_fields(
-                appearance_mode=choice
+                appearance_mode=mode
             )
         except Exception as e:
             messagebox.showerror(t("gui.app.save_fail_title"), str(e))

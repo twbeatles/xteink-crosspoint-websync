@@ -203,6 +203,8 @@ EXE는 실행 파일과 같은 폴더에 `config.json`, `sync_history.db`, `logs
 
 공유 폴더 가져오기에 실패하면 전체·선택 동기화는 업로드 전에 중단합니다. 내보내기에서는 DB 이력 병합과 재조회가 성공한 뒤에만 공유 JSON을 쓰고, 실패하면 원격 파일을 그대로 두며 실패 결과를 반환합니다. 이후 개별 파일 쓰기에서 실패하면 결과의 `sites_written`·`history_written`·`manifest_written`과 오류 메시지에 부분 게시 상태를 남깁니다. 파일별 원자 교체와 병합 때문에 원인을 제거한 뒤 push를 재시도할 수 있습니다. 수동 양방향 동기화에서도 pull 실패 뒤 push를 실행하지 않습니다.
 
+공유 JSON 저장(`backup/atomic_io.write_json_atomic`)은 Windows에서 대상 파일이 잠긴 경우(`WinError 5/32`)만 최대 10회 다시 시도하고, 그 밖의 오류는 바로 올립니다 (`tests/test_backup_atomic_io.py`).
+
 **로컬 사이드카 이어받기** (`websync/backup/local_import.py`): 실행 폴더의 `synced_posts.json`, `sites.json`, `*설정백업*.json`(kind 없는 레거시 sites export 포함)을 앱 기동 시 `import_posts_union` / `merge_sites` 로 반영합니다.
 
 **여러 PC · 같은 리더기** (`websync/backup/device_registry.py`, 테스트 `tests/test_multi_pc_history.py`):

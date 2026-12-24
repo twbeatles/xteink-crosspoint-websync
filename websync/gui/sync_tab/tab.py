@@ -18,13 +18,13 @@ from websync.gui.widgets import (
     COLOR_FG,
     COLOR_SECONDARY_FG,
     COLOR_SUCCESS,
-    COLOR_WARNING,
     CardFrame,
     Tooltip,
     create_scrollable_frame,
     create_scrolled_tree,
     get_font,
     make_button,
+    tag_muted_rows,
 )
 from websync.i18n import t
 
@@ -50,6 +50,7 @@ class SyncTab(
 
         self._preview_data = []  # 프리뷰 기사 데이터 임시 저장
         self._conn_ok: bool | None = None  # 마지막 연결 확인 결과 (시작 안내용)
+        self._conn_state = ""  # "" / busy / ok / partial / failed (하단 바 표시용)
         self._build_ui()
 
     def _build_ui(self):
@@ -62,15 +63,15 @@ class SyncTab(
         # 1. 소스(사이트) 관리 — 가장 자주 쓰는 카드를 맨 위에
         self._build_sites_card(body)
 
-        # 2. EPUB 만들기 옵션 (글꼴·테마·병합·표지)
-        self.epub_card = self._build_epub_card(body)
-        self.epub_card.pack(fill="x", padx=8, pady=6)
-
-        # 3. 기기 및 경로
+        # 2. 기기 및 경로 — 전송 실패의 가장 흔한 원인이라 소스 바로 다음에 둔다
         self._build_device_card(body)
 
-        # 4. 추가 기기
+        # 3. 추가 기기
         self._build_devices_card(body)
+
+        # 4. EPUB 만들기 옵션 (글꼴·테마·병합·표지)
+        self.epub_card = self._build_epub_card(body)
+        self.epub_card.pack(fill="x", padx=8, pady=6)
 
         # 5. 직접 전송 & 스케줄
         self._build_upload_schedule_row(body)
@@ -207,9 +208,11 @@ class SyncTab(
         import_btn.pack(side="right", padx=4)
 
         tree_host = ctk.CTkFrame(sites_card, fg_color="transparent")
-        tree_host.pack(fill="x")
+        tree_host.pack(fill="x", padx=(1, 2))  # 카드 테두리를 덮지 않게
         columns = ("enabled", "name", "type", "limit", "url")
-        self.tree = create_scrolled_tree(tree_host, columns, height=7)
+        self.tree = create_scrolled_tree(
+            tree_host, columns, height=7, empty_text=t("gui.sync.sites_empty")
+        )
         self.tree.heading("enabled", text=t("gui.sync.col_site_enabled"))
         self.tree.heading("name", text=t("gui.sync.col_site_name"))
         self.tree.heading("type", text=t("gui.sync.col_site_type"))
@@ -218,11 +221,11 @@ class SyncTab(
         self.tree.column(
             "enabled", width=70, minwidth=60, anchor="center", stretch=False
         )
-        self.tree.column("name", width=170, minwidth=90, anchor="w")
-        self.tree.column("type", width=120, minwidth=80, anchor="w")
+        self.tree.column("name", width=130, minwidth=90, anchor="w")
+        self.tree.column("type", width=160, minwidth=80, anchor="w")
         self.tree.column("limit", width=60, minwidth=50, anchor="center", stretch=False)
-        self.tree.column("url", width=340, minwidth=120, anchor="w")
-        self.tree.tag_configure("disabled", foreground="#9aa0a6")
+        self.tree.column("url", width=280, minwidth=120, anchor="w")
+        tag_muted_rows(self.tree)
         self.tree.bind("<Double-1>", self._on_site_double_click)
         self.tree.bind("<<TreeviewSelect>>", lambda _e: self._update_site_buttons())
         self.tree.bind("<Delete>", lambda _e: self._delete_site())
@@ -231,19 +234,10 @@ class SyncTab(
         self.tree.bind("<Button-3>", self._show_site_menu)
         self.tree.bind("<Control-Button-1>", self._show_site_menu_mac, add="+")
 
-        # 목록이 비었을 때 안내 문구 (트리 위에 겹쳐 표시)
-        self.sites_empty_label = ctk.CTkLabel(
-            tree_host,
-            text=t("gui.sync.sites_empty"),
-            font=get_font(13),
-            text_color=COLOR_SECONDARY_FG,
-            fg_color="transparent",
-        )
-
         ctk.CTkLabel(
             sites_card,
             text=t("gui.sync.sites_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
         ).pack(fill="x", padx=14, pady=(0, 10))
@@ -285,20 +279,31 @@ class SyncTab(
         self.conn_status_label = ctk.CTkLabel(
             grid_frame,
             text=t("gui.sync.conn_unchecked"),
-            text_color=COLOR_WARNING,
+            text_color=COLOR_SECONDARY_FG,
             font=get_font(13, "bold"),
             anchor="w",
         )
         self.conn_status_label.grid(row=0, column=3, padx=8, pady=6, sticky="w")
+
+        # 연결에 실패했을 때만 보이는 해결 안내
+        self.conn_hint_label = ctk.CTkLabel(
+            grid_frame,
+            text=t("gui.sync.conn_fail_hint"),
+            font=get_font(12),
+            text_color=COLOR_DANGER,
+            anchor="w",
+            justify="left",
+            wraplength=620,
+        )
 
         ctk.CTkLabel(
             grid_frame,
             text=t("gui.sync.output_dir_label"),
             font=get_font(13),
             anchor="w",
-        ).grid(row=1, column=0, padx=(0, 8), pady=6, sticky="w")
+        ).grid(row=2, column=0, padx=(0, 8), pady=6, sticky="w")
         self.dir_entry = ctk.CTkEntry(grid_frame, font=get_font(12), height=34)
-        self.dir_entry.grid(row=1, column=1, padx=4, pady=6, sticky="we")
+        self.dir_entry.grid(row=2, column=1, padx=4, pady=6, sticky="we")
 
         make_button(
             grid_frame,
@@ -307,7 +312,7 @@ class SyncTab(
             kind="secondary",
             width=100,
             height=34,
-        ).grid(row=1, column=2, padx=6, pady=6)
+        ).grid(row=2, column=2, padx=6, pady=6)
         make_button(
             grid_frame,
             t("gui.sync.open_folder"),
@@ -315,7 +320,7 @@ class SyncTab(
             kind="secondary",
             width=80,
             height=34,
-        ).grid(row=1, column=3, padx=4, pady=6, sticky="w")
+        ).grid(row=2, column=3, padx=6, pady=6, sticky="w")
 
         self.app._bind_autosave(self.ip_entry)
         self.app._bind_autosave(self.dir_entry)
@@ -339,7 +344,12 @@ class SyncTab(
         tree_holder.grid(row=0, column=0, sticky="nsew")
 
         self.devices_tree = create_scrolled_tree(
-            tree_holder, ("name", "ip"), height=3, padx=0, pady=0
+            tree_holder,
+            ("name", "ip"),
+            height=3,
+            padx=0,
+            pady=0,
+            empty_text=t("gui.sync.devices_empty"),
         )
         self.devices_tree.heading("name", text=t("gui.sync.col_device_name"))
         self.devices_tree.heading("ip", text=t("gui.sync.col_device_ip"))
@@ -350,7 +360,11 @@ class SyncTab(
         dev_btn = ctk.CTkFrame(dev_inner, fg_color="transparent")
         dev_btn.grid(row=0, column=1, padx=(10, 0), sticky="n")
         make_button(
-            dev_btn, t("gui.sync.add_device"), self._add_device_popup, width=95
+            dev_btn,
+            t("gui.sync.add_device"),
+            self._add_device_popup,
+            kind="secondary",
+            width=95,
         ).pack(fill="x", pady=2)
         make_button(
             dev_btn,
@@ -383,10 +397,10 @@ class SyncTab(
         self.file_entry.grid(row=0, column=0, padx=4, pady=4, sticky="we")
         make_button(
             upload_inner,
-            "...",
+            t("gui.sync.browse_file"),
             self._browse_file,
             kind="secondary",
-            width=40,
+            width=80,
             height=34,
         ).grid(row=0, column=1, padx=4, pady=4)
         self.direct_upload_btn = make_button(
@@ -480,10 +494,44 @@ class SyncTab(
     def _on_ip_edited(self, _event=None):
         if self._conn_ok is not None:
             self._conn_ok = None
+            self._conn_state = ""
             self.conn_status_label.configure(
-                text=t("gui.sync.conn_unchecked"), text_color=COLOR_WARNING
+                text=t("gui.sync.conn_unchecked"), text_color=COLOR_SECONDARY_FG
             )
+            self.conn_hint_label.grid_forget()
             self._refresh_getting_started()
+        self.refresh_target_summary()
+
+    def refresh_target_summary(self):
+        """하단 바의 받을 기기·연결 상태를 갱신한다."""
+        bar = getattr(self.app, "bottom_bar", None)
+        if not hasattr(bar, "set_target"):
+            return
+        addr = self.ip_entry.get().strip()
+        extra = [
+            d
+            for d in self.service.config.get("x3_devices", []) or []
+            if isinstance(d, dict) and (d.get("ip") or "").strip()
+        ]
+        if not addr and not extra:
+            bar.set_target(
+                t("gui.bottom.target_none"), t("gui.bottom.target_none_hint"), "warn"
+            )
+            return
+        first = addr or extra[0]["ip"]
+        others = len(extra) if addr else len(extra) - 1
+        name = (
+            t("gui.bottom.target_many", address=first, count=others)
+            if others
+            else t("gui.bottom.target_one", address=first)
+        )
+        if self._conn_state == "partial":
+            bar.set_target(name, self.conn_status_label.cget("text"), "warn")
+        elif self._conn_state in ("busy", "ok", "failed"):
+            kind = {"busy": "busy", "ok": "ok", "failed": "error"}[self._conn_state]
+            bar.set_target(name, t(f"gui.bottom.target_{self._conn_state}"), kind)
+        else:
+            bar.set_target(name, t("gui.bottom.target_unchecked"), "idle")
 
     def _refresh_getting_started(self):
         """시작 안내 체크리스트를 현재 상태에 맞춰 갱신하고, 준비가 끝나면 숨긴다."""
@@ -499,7 +547,7 @@ class SyncTab(
         ]
         for lbl, (done, text) in zip(self._start_step_labels, steps, strict=True):
             lbl.configure(
-                text=("✅ " if done else "○ ") + text,
+                text=("✓ " if done else "○ ") + text,
                 text_color=COLOR_SUCCESS if done else COLOR_FG,
             )
         should_show = not self._start_dismissed and not enabled

@@ -14,6 +14,7 @@ class SyncDevicesMixin:
             self.devices_tree.insert(
                 "", "end", iid=str(idx), values=(dev.get("name", ""), dev.get("ip", ""))
             )
+        self.refresh_target_summary()
 
     def _add_device_popup(self):
         import customtkinter as ctk
@@ -55,7 +56,7 @@ class SyncDevicesMixin:
         ctk.CTkLabel(
             frame,
             text=t("gui.sync.device_add_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
             justify="left",

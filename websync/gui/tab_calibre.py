@@ -9,12 +9,12 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from websync.gui.widgets import (
-    COLOR_ACCENT,
     COLOR_SECONDARY_FG,
+    AppButton,
     CardFrame,
-    create_scrollable_frame,
     create_scrolled_tree,
     get_font,
+    make_button,
 )
 from websync.i18n import t
 from websync.integrations.notifier import ToastNotifier
@@ -32,7 +32,8 @@ class CalibreTab(ctk.CTkFrame):
         self._build_ui()
 
     def _build_ui(self):
-        body = create_scrollable_frame(self)
+        # 목록이 남은 높이를 채우고 전송 버튼은 항상 보이게 한다
+        body = self
 
         calibre_top_card = CardFrame(
             body, title=t("gui.calibre.card_title"), subtitle=t("gui.calibre.card_sub")
@@ -49,15 +50,15 @@ class CalibreTab(ctk.CTkFrame):
         self.calibre_entry = ctk.CTkEntry(grid_frame, font=get_font(12), height=34)
         self.calibre_entry.grid(row=0, column=1, padx=4, pady=6, sticky="we")
 
-        ctk.CTkButton(
+        make_button(
             grid_frame,
-            text=t("gui.calibre.browse"),
-            font=get_font(12),
+            t("gui.calibre.browse"),
+            self._browse_calibredb,
+            kind="secondary",
             width=90,
             height=34,
-            command=self._browse_calibredb,
         ).grid(row=0, column=2, padx=4, pady=6)
-        self.calibre_conn_btn = ctk.CTkButton(
+        self.calibre_conn_btn = AppButton(
             grid_frame,
             text=t("gui.calibre.connect"),
             font=get_font(12, "bold"),
@@ -73,13 +74,13 @@ class CalibreTab(ctk.CTkFrame):
         self.calibre_lib_entry = ctk.CTkEntry(grid_frame, font=get_font(12), height=34)
         self.calibre_lib_entry.grid(row=1, column=1, padx=4, pady=6, sticky="we")
 
-        ctk.CTkButton(
+        make_button(
             grid_frame,
-            text=t("gui.calibre.folder_select"),
-            font=get_font(12),
+            t("gui.calibre.folder_select"),
+            self._browse_calibre_library,
+            kind="secondary",
             width=90,
             height=34,
-            command=self._browse_calibre_library,
         ).grid(row=1, column=2, padx=4, pady=6)
         ctk.CTkLabel(
             grid_frame,
@@ -92,34 +93,59 @@ class CalibreTab(ctk.CTkFrame):
         calibre_list_card = CardFrame(
             body, title=t("gui.calibre.list_title"), subtitle=t("gui.calibre.list_sub")
         )
-        calibre_list_card.pack(fill="x", padx=8, pady=6)
+
+        # 전송 버튼을 먼저 배치해 창이 낮아도 잘리지 않게 한다
+        action_row = ctk.CTkFrame(calibre_list_card, fg_color="transparent")
+        action_row.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
+        calibre_list_card.pack(fill="both", expand=True, padx=8, pady=6)
 
         c_columns = ("id", "title", "authors", "formats")
         self.calibre_tree = create_scrolled_tree(
-            calibre_list_card, c_columns, height=8, padx=10, pady=10
+            calibre_list_card,
+            c_columns,
+            height=5,
+            selectmode="extended",
+            empty_text=t("gui.calibre.empty"),
         )
         self.calibre_tree.heading("id", text="ID")
         self.calibre_tree.heading("title", text=t("gui.calibre.col_title"))
         self.calibre_tree.heading("authors", text=t("gui.calibre.col_authors"))
         self.calibre_tree.heading("formats", text=t("gui.calibre.col_formats"))
-        self.calibre_tree.column("id", width=60, minwidth=40, anchor="center")
-        self.calibre_tree.column("title", width=340, minwidth=120, anchor="w")
-        self.calibre_tree.column("authors", width=200, minwidth=80, anchor="w")
-        self.calibre_tree.column("formats", width=120, minwidth=80, anchor="center")
+        self.calibre_tree.column("id", width=60, minwidth=40, anchor="e", stretch=False)
+        self.calibre_tree.column("title", width=240, minwidth=120, anchor="w")
+        self.calibre_tree.column("authors", width=140, minwidth=80, anchor="w")
+        self.calibre_tree.column("formats", width=100, minwidth=80, anchor="w")
 
-        calibre_action_card = CardFrame(body)
-        calibre_action_card.pack(fill="x", padx=8, pady=6)
-
-        self.calibre_send_btn = ctk.CTkButton(
-            calibre_action_card,
-            text=t("gui.calibre.send"),
-            font=get_font(14, "bold"),
-            fg_color=COLOR_ACCENT[0],
-            hover_color=COLOR_ACCENT[1],
-            height=42,
-            command=self._send_calibre_books,
+        self.calibre_tree.bind(
+            "<<TreeviewSelect>>", lambda _e: self.update_send_state()
         )
-        self.calibre_send_btn.pack(fill="x", padx=12, pady=10)
+
+        self.selected_label = ctk.CTkLabel(
+            action_row, text="", font=get_font(12), text_color=COLOR_SECONDARY_FG
+        )
+        self.selected_label.pack(side="left")
+        self.calibre_send_btn = make_button(
+            action_row,
+            t("gui.calibre.send"),
+            self._send_calibre_books,
+            width=200,
+            height=38,
+            bold=True,
+        )
+        self.calibre_send_btn.pack(side="right")
+        self._sending = False
+        self.update_send_state()
+
+    def update_send_state(self) -> None:
+        """고른 책이 있고 다른 작업이 없을 때만 전송할 수 있다."""
+        count = len(self.calibre_tree.selection())
+        self.selected_label.configure(
+            text=t("gui.calibre.selected", count=count) if count else ""
+        )
+        busy = self._sending or getattr(self.app, "_sync_busy", False)
+        self.calibre_send_btn.configure(
+            state="normal" if count and not busy else "disabled"
+        )
 
     def _browse_calibredb(self):
         f = filedialog.askopenfilename(
@@ -166,6 +192,7 @@ class CalibreTab(ctk.CTkFrame):
             self.calibre_conn_btn.configure(state="normal")
         for item in self.calibre_tree.get_children():
             self.calibre_tree.delete(item)
+        self.update_send_state()
         if not books:
             if not silent:
                 self.app._log_message(t("gui.calibre.log_empty"))
@@ -202,6 +229,7 @@ class CalibreTab(ctk.CTkFrame):
             return
         if not self.app._save_ui_settings():
             return
+        self._sending = True
         self.calibre_send_btn.configure(state="disabled")
         self.app._log_message(
             t("gui.calibre.log_send_start", count=len(selected_items))
@@ -277,14 +305,14 @@ class CalibreTab(ctk.CTkFrame):
         self.app._start_background_task(task, name="calibre-send")
 
     def _calibre_batch_rejected(self, error: str):
-        if not self.app._sync_busy:
-            self.calibre_send_btn.configure(state="normal")
+        self._sending = False
+        self.update_send_state()
         self.app._log_message(error)
         messagebox.showerror(t("dialog.error"), error)
 
     def _calibre_send_finished(self, success_cnt: int, total_cnt: int):
-        if not self.app._sync_busy:
-            self.calibre_send_btn.configure(state="normal")
+        self._sending = False
+        self.update_send_state()
         self.app._log_message(
             t("gui.calibre.log_send_end", success=success_cnt, total=total_cnt)
         )

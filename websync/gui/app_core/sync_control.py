@@ -256,7 +256,7 @@ class AppSyncControlMixin:
                 result = self.service.get_last_pipeline_result() or {}
             except Exception:
                 result = {}
-            dialog_text = self._failed_sites_dialog_text(result)
+            dialog_text = self._failed_sync_dialog_text(result)
             if dialog_text and messagebox.askyesno(
                 t("gui.sync.failed_title"), dialog_text, parent=self.root
             ):

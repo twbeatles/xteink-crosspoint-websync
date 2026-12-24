@@ -3,7 +3,7 @@ from __future__ import annotations
 from tkinter import messagebox
 
 from websync.core.paths import resolve_path
-from websync.gui.widgets import GREEN_COLOR, RED_COLOR
+from websync.gui.widgets import COLOR_SECONDARY_FG, COLOR_SUCCESS
 from websync.i18n import t
 from websync.servers.opds import OPDSServer
 from websync.servers.web_dashboard import WebDashboard
@@ -16,7 +16,7 @@ class SettingsServersMixin:
             self.app._opds_server = None
             self.opds_start_btn.configure(text=t("gui.settings.server_start"))
             self.opds_status_label.configure(
-                text=t("gui.settings.stopped"), text_color=RED_COLOR
+                text=t("gui.settings.stopped"), text_color=COLOR_SECONDARY_FG
             )
             self.opds_url_label.configure(text="")
         else:
@@ -42,7 +42,7 @@ class SettingsServersMixin:
             if self.app._opds_server.start():
                 self.opds_start_btn.configure(text=t("gui.settings.server_stop"))
                 self.opds_status_label.configure(
-                    text=t("gui.settings.running"), text_color=GREEN_COLOR
+                    text=t("gui.settings.running"), text_color=COLOR_SUCCESS
                 )
                 url = self.app._opds_server.get_url()
                 self.opds_url_label.configure(text=url)
@@ -59,7 +59,7 @@ class SettingsServersMixin:
             self.app._web_dashboard = None
             self.web_start_btn.configure(text=t("gui.settings.server_start"))
             self.web_status_label.configure(
-                text=t("gui.settings.stopped"), text_color=RED_COLOR
+                text=t("gui.settings.stopped"), text_color=COLOR_SECONDARY_FG
             )
             self.web_url_label.configure(text="")
         else:
@@ -105,7 +105,7 @@ class SettingsServersMixin:
             if self.app._web_dashboard.start():
                 self.web_start_btn.configure(text=t("gui.settings.server_stop"))
                 self.web_status_label.configure(
-                    text=t("gui.settings.running"), text_color=GREEN_COLOR
+                    text=t("gui.settings.running"), text_color=COLOR_SUCCESS
                 )
                 url = self.app._web_dashboard.get_url()
                 self.web_url_label.configure(text=url)

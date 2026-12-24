@@ -6,7 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-from websync.gui.widgets import GREEN_COLOR, RED_COLOR
+from websync.gui.widgets import COLOR_SECONDARY_FG, COLOR_SUCCESS
 from websync.i18n import t
 from websync.upload.uploader import X3Uploader
 from websync.watch.calibre import (
@@ -80,7 +80,7 @@ class SettingsWatchMixin:
             self.service.config = self.service.config_manager.update_config(disable)
             self.watch_start_btn.configure(text=t("gui.settings.watch.start_btn"))
             self.watch_status_label.configure(
-                text=t("gui.settings.watch.stopped"), text_color=RED_COLOR
+                text=t("gui.settings.watch.stopped"), text_color=COLOR_SECONDARY_FG
             )
             return
         # A stopped worker can still be finishing its bounded network operation.
@@ -135,7 +135,7 @@ class SettingsWatchMixin:
         self._watch_worker_thread.start()
         self.watch_start_btn.configure(text=t("gui.settings.watch.stop_btn"))
         self.watch_status_label.configure(
-            text=t("gui.settings.watch.watching", dir=watch_dir), text_color=GREEN_COLOR
+            text=t("gui.settings.watch.watching", dir=watch_dir), text_color=COLOR_SUCCESS
         )
         self.app._log_message(t("gui.settings.watch.log_start", dir=watch_dir))
 

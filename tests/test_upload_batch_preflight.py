@@ -76,6 +76,8 @@ def test_calibre_resolves_entire_batch_before_any_upload(monkeypatch, duplicate_
     panel._calibre_batch_rejected = lambda error: CalibreTab._calibre_batch_rejected(
         panel, error
     )
+    panel.selected_label = Mock()
+    panel.update_send_state = lambda: CalibreTab.update_send_state(panel)
     CalibreTab._send_calibre_books(panel)
     uploader.upload_to_targets.assert_not_called()
     errors.assert_called_once()

@@ -3,36 +3,97 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{{i18n.dashboard.title}}</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: 'Segoe UI', sans-serif; background: #1e1e2e; color: #cdd6f4; padding: 24px; }
-  h1 { color: #89b4fa; font-size: 1.6rem; margin-bottom: 20px; }
-  .card { background: #313244; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-  .card h2 { color: #89b4fa; font-size: 1rem; margin-bottom: 12px; }
-  button { background: #89b4fa; color: #1e1e2e; border: none; border-radius: 8px; padding: 10px 22px; font-size: 0.95rem; cursor: pointer; font-weight: bold; margin-right:8px; }
-  button:hover { background: #b4d0fb; }
-  #log-area { background: #181825; border-radius: 8px; padding: 14px; font-family: Consolas, monospace; font-size: 0.82rem; height: 220px; overflow-y: auto; white-space: pre-wrap; color: #a6e3a1; margin-top: 10px; }
-  #sync-result, #status-area { margin-top: 12px; color: #a6e3a1; min-height: 24px; font-size:0.9rem; }
+  :root {
+    color-scheme: light dark;
+    --bg: #f1f3f5; --card: #ffffff; --line: #dee2e6; --fg: #212529; --muted: #5c636a;
+    --neutral: #e9ecef; --neutral-hover: #ced4da; --fill: #0d6efd; --fill-hover: #0b5ed7;
+    --focus: #0b5ed7; --ok: #146c43; --warn: #984c0c; --danger: #b02a37;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1d20; --card: #24282d; --line: #343a40; --fg: #f8f9fa; --muted: #adb5bd;
+      --neutral: #343a40; --neutral-hover: #495057;
+      --focus: #6ea8fe; --ok: #20c997; --warn: #ffa94d; --danger: #ea868f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--fg); font: 1rem/1.5 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0 0 16px; font-size: 1.375rem; line-height: 1.35; }
+  section { margin-bottom: 16px; padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  h2 { margin: 0; font-size: 1rem; }
+  #state { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  #state[data-kind="running"] { color: var(--focus); }
+  #state[data-kind="error"] { color: var(--danger); }
+  #last { margin: 4px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+  #last[data-kind="ok"] b { color: var(--ok); }
+  #last[data-kind="warn"] b { color: var(--warn); }
+  #last[data-kind="error"] b { color: var(--danger); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  button { min-height: 44px; padding: 8px 18px; font: inherit; color: var(--fg); background: var(--neutral); border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--neutral-hover); }
+  button.primary { font-weight: 600; color: #fff; background: var(--fill); }
+  button.primary:hover { background: var(--fill-hover); }
+  button:disabled, button.primary:disabled { color: var(--muted); background: var(--neutral); cursor: default; opacity: .7; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #sync-result { margin: 12px 0 0; }
+  #sync-result:empty { display: none; }
+  #log-area { height: min(420px, 50vh); margin: 12px 0 0; padding: 12px; overflow: auto; font: .8125rem/1.6 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: 6px; }
 </style>
 </head>
 <body>
-<h1>{{i18n.dashboard.heading}}</h1>
-<div class="card">
-  <h2>{{i18n.dashboard.sync_control}}</h2>
-  <button id="sync-button" onclick="runSync()">{{i18n.dashboard.run_sync}}</button>
-  <button id="cancel-button" onclick="cancelSync()" disabled>{{i18n.dashboard.cancel_sync}}</button>
-  <button onclick="refreshStatus()">{{i18n.dashboard.refresh_status}}</button>
-  <div id="sync-result"></div>
-  <div id="status-area"></div>
-</div>
-<div class="card">
-  <h2>{{i18n.dashboard.logs}}</h2>
-  <button onclick="refreshLog()">{{i18n.dashboard.refresh_log}}</button>
-  <div id="log-area">{{i18n.dashboard.log_loading}}</div>
+<main>
+  <h1>{{i18n.dashboard.heading}}</h1>
+  <section aria-label="{{i18n.dashboard.sync_control}}">
+    <p id="state" role="status">{{i18n.dashboard.checking}}</p>
+    <p id="last"></p>
+    <div class="actions">
+      <button id="sync-button" class="primary" type="button" onclick="runSync()">{{i18n.dashboard.run_sync}}</button>
+      <button id="cancel-button" type="button" onclick="cancelSync()" disabled>{{i18n.dashboard.cancel_sync}}</button>
+    </div>
+    <p id="sync-result" role="status"></p>
+  </section>
+  <section aria-labelledby="log-title">
+    <div class="row">
+      <h2 id="log-title">{{i18n.dashboard.logs}}</h2>
+      <button type="button" onclick="refreshAll()">{{i18n.dashboard.refresh_status}}</button>
+    </div>
+    <pre id="log-area" tabindex="0" role="region" aria-labelledby="log-title">{{i18n.dashboard.log_loading}}</pre>
+  </section>
+</main>
+<div id="texts" hidden>
+  <span data-key="running">{{i18n.dashboard.state_running}}</span>
+  <span data-key="idle">{{i18n.dashboard.state_idle}}</span>
+  <span data-key="last_run">{{i18n.dashboard.last_run}}</span>
+  <span data-key="last_none">{{i18n.dashboard.last_none}}</span>
+  <span data-key="info">{{i18n.dialog.info}}</span>
+  <span data-key="request_error">{{i18n.dashboard.request_error}}</span>
+  <span data-key="no_log">{{i18n.dashboard.no_log}}</span>
+  <span data-key="origin_desktop">{{i18n.gui.schedule.origin_desktop}}</span>
+  <span data-key="origin_cli">{{i18n.gui.schedule.origin_cli}}</span>
+  <span data-key="origin_dashboard">{{i18n.gui.schedule.origin_dashboard}}</span>
+  <span data-key="no_new">{{i18n.gui.schedule.recent_no_new}}</span>
+  <span data-key="cancelled">{{i18n.gui.schedule.recent_cancelled}}</span>
+  <span data-key="db_error">{{i18n.gui.schedule.recent_history_failed}}</span>
+  <span data-key="backup_pull_failed">{{i18n.gui.schedule.recent_backup_pull_failed}}</span>
+  <span data-key="backup_push_failed">{{i18n.gui.schedule.recent_backup_push_failed}}</span>
+  <span data-key="partial">{{i18n.gui.schedule.recent_partial}}</span>
+  <span data-key="completed">{{i18n.gui.schedule.recent_completed}}</span>
+  <span data-key="failed">{{i18n.gui.schedule.recent_failed}}</span>
 </div>
 <script>
 let refreshing = false;
+const byId = id => document.getElementById(id);
+const text = key => {
+  const node = document.querySelector('#texts [data-key="' + key + '"]');
+  return node ? node.textContent : '';
+};
+// Write only on change so polling does not re-announce the same text
+function setText(node, value) { if (node.textContent !== value) node.textContent = value; }
 async function apiFetch(url, opts={}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -43,43 +104,73 @@ async function apiFetch(url, opts={}) {
   } finally { clearTimeout(timer); }
 }
 async function controlSync(path) {
-  const buttons = [document.getElementById('sync-button'), document.getElementById('cancel-button')];
+  const buttons = [byId('sync-button'), byId('cancel-button')];
   buttons.forEach(button => button.disabled = true);
   try {
     const r = await apiFetch(path, {method: 'POST'});
     if (!r) return;
     const d = await r.json();
-    document.getElementById('sync-result').textContent = d.message || d.error || '{{i18n.dialog.info}}';
+    byId('sync-result').textContent = d.message || d.error || text('info');
   } catch (error) {
-    document.getElementById('sync-result').textContent = '{{i18n.dashboard.request_error}}';
+    byId('sync-result').textContent = text('request_error');
   } finally { await refreshAll(); }
 }
 async function runSync() { await controlSync('/api/sync'); }
 async function cancelSync() { await controlSync('/api/cancel'); }
+function showLast(recent) {
+  const last = byId('last');
+  if (!recent || !recent.finished_at) {
+    last.dataset.kind = '';
+    setText(last, text('last_run') + ': ' + text('last_none'));
+    return;
+  }
+  const named = ['no_new', 'cancelled', 'db_error', 'backup_pull_failed', 'backup_push_failed'];
+  const key = named.includes(recent.status) ? recent.status
+    : recent.partial ? 'partial' : recent.success ? 'completed' : 'failed';
+  const kind = key === 'completed' || key === 'no_new' ? 'ok'
+    : key === 'partial' || key === 'cancelled' ? 'warn' : 'error';
+  const when = new Date(recent.finished_at).toLocaleString(document.documentElement.lang, {dateStyle: 'medium', timeStyle: 'short'});
+  const result = document.createElement('b');
+  result.textContent = text(key);
+  const parts = [text('last_run') + ': ' + when + ' · ' + text('origin_' + recent.origin) + ' · ', result];
+  if (recent.partial && key !== 'partial') parts.push(' · ' + text('partial'));
+  last.dataset.kind = recent.partial && kind === 'ok' ? 'warn' : kind;
+  last.replaceChildren(...parts);
+}
+function showState(key, kind) {
+  const state = byId('state');
+  setText(state, text(key));
+  state.dataset.kind = kind;
+}
 async function refreshStatus() {
   try {
     const r = await apiFetch('/api/status');
     if (!r) return;
     const d = await r.json();
-    document.getElementById('status-area').textContent = JSON.stringify(d, null, 2);
-    document.getElementById('sync-button').disabled = !!d.running;
-    document.getElementById('cancel-button').disabled = !d.running;
+    showState(d.running ? 'running' : 'idle', d.running ? 'running' : 'idle');
+    showLast(d.recent_sync);
+    byId('sync-button').disabled = !!d.running;
+    byId('cancel-button').disabled = !d.running;
   } catch (error) {
-    document.getElementById('status-area').textContent = '{{i18n.dashboard.request_error}}';
-    document.getElementById('sync-button').disabled = false;
-    document.getElementById('cancel-button').disabled = false;
+    showState('request_error', 'error');
+    byId('sync-button').disabled = false;
+    byId('cancel-button').disabled = false;
   }
 }
 async function refreshLog() {
+  const area = byId('log-area');
   try {
     const r = await apiFetch('/api/log');
     if (!r) return;
     const d = await r.json();
-    const area = document.getElementById('log-area');
-    area.textContent = d.log || '{{i18n.dashboard.no_log}}';
-    area.scrollTop = area.scrollHeight;
+    // Keep the reading position when scrolled up
+    const atEnd = area.scrollHeight - area.scrollTop - area.clientHeight < 24;
+    const first = !area.dataset.loaded;
+    setText(area, d.log || text('no_log'));
+    area.dataset.loaded = '1';
+    if (first || atEnd) area.scrollTop = area.scrollHeight;
   } catch (error) {
-    document.getElementById('log-area').textContent = '{{i18n.dashboard.request_error}}';
+    setText(area, text('request_error'));
   }
 }
 async function refreshAll() {

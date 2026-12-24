@@ -3,40 +3,80 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>{{i18n.dashboard.login_title}}</title>
 <style>
-  body { font-family: 'Segoe UI', sans-serif; background: #1e1e2e; color: #cdd6f4; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }
-  .card { background:#313244; padding:28px; border-radius:12px; width:min(400px, 90vw); }
-  h1 { color:#89b4fa; font-size:1.2rem; margin-bottom:16px; }
-  input { width:100%; padding:10px; border-radius:8px; border:1px solid #45475a; background:#181825; color:#cdd6f4; margin:8px 0 16px; }
-  button { width:100%; background:#89b4fa; color:#1e1e2e; border:none; border-radius:8px; padding:10px; font-weight:bold; cursor:pointer; }
-  #msg { color:#f38ba8; min-height:20px; font-size:0.9rem; }
-  p { font-size:0.85rem; color:#a6adc8; }
+  :root {
+    color-scheme: light dark;
+    --bg: #f1f3f5; --card: #ffffff; --line: #dee2e6; --fg: #212529; --muted: #5c636a;
+    --control: #868e96; --fill: #0d6efd; --fill-hover: #0b5ed7; --focus: #0b5ed7; --danger: #b02a37;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1d20; --card: #24282d; --line: #343a40; --fg: #f8f9fa; --muted: #adb5bd;
+      --control: #868e96; --focus: #6ea8fe; --danger: #ea868f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--fg); font: 1rem/1.5 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; }
+  main { width: min(400px, 100%); padding: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  h1 { margin: 0 0 8px; font-size: 1.25rem; line-height: 1.35; }
+  p { margin: 0 0 20px; font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
+  code { color: var(--fg); }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  input { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--control); border-radius: 6px; }
+  input[aria-invalid="true"] { border-color: var(--danger); }
+  button { width: 100%; min-height: 44px; margin-top: 16px; font: inherit; font-weight: 600; color: #fff; background: var(--fill); border: 0; border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--fill-hover); }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  #msg { margin: 8px 0 0; min-height: 1.5em; color: var(--danger); }
 </style>
 </head>
 <body>
-<div class="card">
+<main>
   <h1>{{i18n.dashboard.login_heading}}</h1>
-  <p>{{i18n.dashboard.login_hint}}</p>
-  <input id="token" type="password" placeholder="{{i18n.dashboard.token_placeholder}}" autocomplete="current-password">
-  <button onclick="login()">{{i18n.dashboard.login_button}}</button>
-  <div id="msg"></div>
+  <p id="hint">{{i18n.dashboard.login_hint}}</p>
+  <form id="login-form" action="/login" method="post" novalidate>
+    <label for="token">{{i18n.dashboard.login_label}}</label>
+    <input id="token" name="token" type="password" autocomplete="current-password" enterkeyhint="go" spellcheck="false" required autofocus aria-describedby="hint msg">
+    <button id="login-button" type="submit">{{i18n.dashboard.login_button}}</button>
+    <p id="msg" role="alert"></p>
+  </form>
+</main>
+<div id="texts" hidden>
+  <span data-key="required">{{i18n.dashboard.token_required}}</span>
+  <span data-key="failed">{{i18n.dashboard.login_failed}}</span>
+  <span data-key="network">{{i18n.dashboard.network_error}}</span>
 </div>
 <script>
-async function login() {
-  const token = document.getElementById('token').value.trim();
-  if (!token) { document.getElementById('msg').textContent = '{{i18n.dashboard.token_required}}'; return; }
+const text = key => document.querySelector('#texts [data-key="' + key + '"]').textContent;
+const input = document.getElementById('token');
+const button = document.getElementById('login-button');
+function showError(message) {
+  document.getElementById('msg').textContent = message;
+  if (message) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
+  else input.removeAttribute('aria-invalid');
+}
+document.getElementById('login-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const token = input.value.trim();
+  if (!token) { showError(text('required')); return; }
+  showError('');
+  button.disabled = true;
   try {
     const r = await fetch('/api/login', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token},
+      headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({token})
     });
-    const d = await r.json();
-    if (r.ok) { window.location.href = '/dashboard'; }
-    else { document.getElementById('msg').textContent = d.error || '{{i18n.dashboard.login_failed}}'; }
-  } catch(e) { document.getElementById('msg').textContent = '{{i18n.dialog.error}}: ' + e; }
-}
+    if (r.ok) { window.location.href = '/dashboard'; return; }
+    const d = await r.json().catch(() => ({}));
+    showError(d.error || text('failed'));
+  } catch (error) {
+    showError(text('network'));
+  } finally { button.disabled = false; }
+});
 </script>
 </body>
 </html>

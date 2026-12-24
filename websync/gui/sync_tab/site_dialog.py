@@ -157,7 +157,7 @@ class SiteDialogMixin:
         preset_note = ctk.CTkLabel(
             src,
             text=t("gui.sync.preset_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
         )
@@ -196,7 +196,7 @@ class SiteDialogMixin:
         type_desc = ctk.CTkLabel(
             src,
             text="",
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
             justify="left",
@@ -232,7 +232,7 @@ class SiteDialogMixin:
         ctk.CTkLabel(
             opt,
             text=t("gui.site_dialog.limit_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
         ).grid(row=0, column=2, sticky="w", padx=8)
 
@@ -304,7 +304,7 @@ class SiteDialogMixin:
         ctk.CTkLabel(
             css,
             text=t("gui.sync.relative_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
             anchor="w",
         ).grid(row=5, column=0, columnspan=2, sticky="w", pady=(2, 0))
@@ -323,11 +323,11 @@ class SiteDialogMixin:
         ctk.CTkLabel(
             helper_bar,
             text=t("gui.site_dialog.helper_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
         ).pack(side="left", padx=8)
 
-        wizard_host = tk.Frame(body)
+        wizard_host = ctk.CTkFrame(body, fg_color="transparent")
         wizard_state = {"visible": False}
 
         # ------------------------------------------------------------------
@@ -734,7 +734,7 @@ class SiteDialogMixin:
         ctk.CTkLabel(
             btn_bar,
             text=t("gui.site_dialog.footer_hint"),
-            font=get_font(11),
+            font=get_font(12),
             text_color=COLOR_SECONDARY_FG,
         ).pack(side="left")
         make_button(

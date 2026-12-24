@@ -317,7 +317,7 @@ run_sync_pipeline()
 | 항목 | 내용 |
 |------|------|
 | 역할 | CrossPoint File Transfer REST (`/api/files`, `/delete`, `/rename`, `/move`, …) |
-| GUI | `gui/device_files/` — **📁 기기 파일** 탭 |
+| GUI | `gui/device_files/` — **기기 파일** 탭 |
 | 정리 | 파일명 `YYYY-MM-DD` 기반 오래된 동기화 EPUB 후보 선택·일괄 삭제 |
 | 설정 | `device_files`: `default_browse_path`, `default_upload_path`, `cleanup_older_days`, `warn_overwrite` |
 
@@ -697,6 +697,22 @@ feat(gui): Add sync history viewer tab with re-send capability
 - 최근 전체 동기화 결과는 설치별 `last_sync_result.json`에 저장한다. GUI와 인증된 대시보드에서 조회하며 공유 백업에 포함하지 않는다. Windows 예약 상태는 OS 작업 XML을 읽고 앱 설정과 비교한다.
 - 사이트 메뉴의 OPML 교환은 표준 RSS/Atom에 적용한다. 가져온 소스는 기본 비활성이고 CSS 규칙이나 이력은 기존 JSON 경로를 사용한다.
 - 뉴스 EPUB 수동 재전송은 기본값이 꺼진 `experimental_news_retry` 실험 기능이다. 모의 CrossPoint 테스트와 후속 실기기 검증 범위는 [개선 계획](PROJECT_ENHANCEMENT_PLAN.md#구현-진행-기록)에 기록한다.
+
+## UI 계약 (2026-12-24)
+
+점검 결과와 근거는 [docs/UI_UX_PLAN.md](docs/UI_UX_PLAN.md), 회귀 테스트는 `tests/test_gui_tokens.py`에 있다.
+
+- 색은 `gui/widgets.py`의 `COLOR_*` (라이트, 다크) 쌍을 그대로 넘긴다. `[0]`/`[1]`로 한쪽만 쓰지 않는다. 튜플을 못 받는 tk/ttk 위젯에는 `themed()`를 쓴다. 글자색은 카드·창 배경에서 4.5:1 이상이어야 한다.
+- 버튼은 `make_button` 또는 `AppButton`을 쓴다(`ctk.CTkButton` 직접 사용 금지 — 비활성인데 파랗게 보인다). 채운 파랑은 화면의 주 동작에만 쓰고 보조 동작은 `kind="secondary"`로 둔다.
+- 표는 `create_scrolled_tree(..., empty_text=)`로 만들고, 빈 상태에는 다음에 할 일을 적는다. 선택이 필요한 버튼은 선택 전까지 비활성으로 둔다.
+- 나중에 위젯을 추가하는 화면은 `enable_keyboard_access()`를 다시 호출한다. 창 크기는 `fit_window_size()`로 화면·배율 안에 맞춘다.
+- 받을 기기와 연결 상태는 하단 바가 항상 보여 준다. 연결 실패는 모달보다 그 자리의 안내 문구로 알린다.
+- 버튼·제목에는 이모지를 쓰지 않는다(로그 문구는 예외). 용어는 소스·미리보기·글꼴·유형으로 통일한다.
+- 표지와 내장 EPUB 테마는 흰 바탕의 무채색만 쓴다. 대시보드 번역문은 숨김 요소를 거쳐 JS에 전달하고 템플릿에 한글을 직접 쓰지 않는다.
+
+## 공유 저장 계약 (2026-12-24, v1.6.0)
+
+- 공유 JSON 저장(`backup/atomic_io.write_json_atomic`)은 Windows 잠금 오류(`WinError 5/32`)만 상한 있게 재시도한다. 회귀: `tests/test_backup_atomic_io.py`(Windows CI 목록 포함).
 
 ## 공통 작업 규칙
 

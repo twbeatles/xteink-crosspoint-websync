@@ -11,9 +11,11 @@ import customtkinter as ctk
 from websync.backup.format import MANIFEST_FILENAME, SITES_FILENAME
 from websync.backup.portable_cfg import apply_portable_cfg, get_portable_cfg
 from websync.gui.widgets import (
-    COLOR_ACCENT,
     COLOR_FG,
+    COLOR_NEUTRAL,
+    COLOR_NEUTRAL_HOVER,
     COLOR_SECONDARY_FG,
+    AppButton,
     CardFrame,
     get_font,
     setup_dialog,
@@ -53,7 +55,7 @@ class PortableDataWizard:
         self.dialog = ctk.CTkToplevel(parent)
         self.dialog.title(t("gui.wizard.title"))
         self.dialog.transient(parent)
-        setup_dialog(self.dialog, parent, 580, 420)
+        setup_dialog(self.dialog, parent, 580, 360)
         self.dialog.protocol("WM_DELETE_WINDOW", self._on_local_only)
 
         outer = ctk.CTkFrame(self.dialog, fg_color="transparent")
@@ -77,29 +79,31 @@ class PortableDataWizard:
         btn_card = CardFrame(outer)
         btn_card.pack(fill="x", pady=6)
 
-        ctk.CTkButton(
+        AppButton(
             btn_card,
             text=t("gui.wizard.connect"),
             font=get_font(13, "bold"),
-            fg_color=COLOR_ACCENT[0],
-            hover_color=COLOR_ACCENT[1],
             height=38,
             command=self._connect_existing,
         ).pack(fill="x", padx=12, pady=(10, 4))
 
-        ctk.CTkButton(
+        AppButton(
             btn_card,
             text=t("gui.wizard.create"),
             font=get_font(13),
+            fg_color=COLOR_NEUTRAL,
+            hover_color=COLOR_NEUTRAL_HOVER,
+            text_color=COLOR_FG,
             height=38,
             command=self._create_new,
         ).pack(fill="x", padx=12, pady=4)
 
-        ctk.CTkButton(
+        AppButton(
             btn_card,
             text=t("gui.wizard.local_only"),
             font=get_font(13),
-            fg_color=("#e9ecef", "#343a40"),
+            fg_color=COLOR_NEUTRAL,
+            hover_color=COLOR_NEUTRAL_HOVER,
             text_color=COLOR_FG,
             height=38,
             command=self._on_local_only,

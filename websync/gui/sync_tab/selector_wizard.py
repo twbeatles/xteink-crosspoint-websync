@@ -17,10 +17,13 @@ from tkinter import messagebox, ttk
 from typing import Any, Callable, Optional
 
 from websync.gui.widgets import (
+    COLOR_BG,
+    COLOR_FG,
+    COLOR_SECONDARY_FG,
+    COLOR_SUCCESS,
     FONT_FAMILY,
-    GREEN_COLOR,
-    HINT_COLOR,
     apply_treeview_style,
+    themed,
 )
 from websync.i18n import t
 from websync.scrapers.selector_assistant import (
@@ -170,7 +173,7 @@ class SelectorWizardPanel:
         try:
             self.status_label.configure(
                 text=msg,
-                foreground=GREEN_COLOR if ok else HINT_COLOR,
+                foreground=themed(COLOR_SUCCESS if ok else COLOR_SECONDARY_FG),
             )
         except tk.TclError:
             pass
@@ -223,7 +226,7 @@ class SelectorWizardPanel:
             self.frame,
             text=t("gui.selector.status_hint"),
             font=("Malgun Gothic", 10),
-            foreground=HINT_COLOR,
+            foreground=themed(COLOR_SECONDARY_FG),
             wraplength=520,
             justify="left",
         )
@@ -263,7 +266,17 @@ class SelectorWizardPanel:
 
         ttk.Label(right, text=t("gui.selector.result_panel")).pack(anchor="w")
         self.result_text = tk.Text(
-            right, height=10, width=36, wrap="word", font=(FONT_FAMILY, 10)
+            right,
+            height=10,
+            width=36,
+            wrap="word",
+            font=(FONT_FAMILY, 10),
+            background=themed(COLOR_BG),
+            foreground=themed(COLOR_FG),
+            insertbackground=themed(COLOR_FG),
+            relief="flat",
+            padx=8,
+            pady=6,
         )
         rsb = ttk.Scrollbar(right, orient="vertical", command=self.result_text.yview)
         self.result_text.configure(yscrollcommand=rsb.set)

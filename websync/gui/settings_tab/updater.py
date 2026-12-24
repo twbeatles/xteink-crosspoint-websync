@@ -17,11 +17,14 @@ from websync.core.update_manifest import ReleaseManifest
 from websync.core.update_service import UpdateService
 from websync.gui.widgets import (
     COLOR_ACCENT,
-    COLOR_DANGER,
+    COLOR_DANGER_FILL,
+    COLOR_DANGER_FILL_HOVER,
     COLOR_FG,
+    COLOR_NEUTRAL,
     COLOR_SECONDARY_FG,
     COLOR_SUCCESS,
     COLOR_WARNING,
+    AppButton,
     CardFrame,
     get_font,
 )
@@ -56,33 +59,31 @@ class SettingsUpdaterMixin:
             inner,
             text=f"v{__version__}",
             font=get_font(13, "bold"),
-            text_color=COLOR_ACCENT[0],
+            text_color=COLOR_ACCENT,
         )
         self.current_version_lbl.grid(row=0, column=1, padx=4, pady=6, sticky="w")
 
         btn_box = ctk.CTkFrame(inner, fg_color="transparent")
         btn_box.grid(row=0, column=2, padx=4, pady=6, sticky="e")
 
-        self.check_update_btn = ctk.CTkButton(
+        self.check_update_btn = AppButton(
             btn_box,
             text=t("gui.settings.update.check"),
             font=get_font(12, "bold"),
             width=120,
             height=32,
-            fg_color=COLOR_ACCENT[0],
-            hover_color=COLOR_ACCENT[1],
             command=self._on_check_update_clicked,
         )
         self.check_update_btn.pack(side="left", padx=(0, 6))
 
-        self.cancel_download_btn = ctk.CTkButton(
+        self.cancel_download_btn = AppButton(
             btn_box,
             text=t("gui.settings.update.cancel"),
             font=get_font(12),
             width=65,
             height=32,
-            fg_color=COLOR_DANGER[0],
-            hover_color=COLOR_DANGER[1],
+            fg_color=COLOR_DANGER_FILL,
+            hover_color=COLOR_DANGER_FILL_HOVER,
             command=self._on_cancel_download_clicked,
         )
         # 초기에는 취소 버튼 숨김
@@ -100,15 +101,15 @@ class SettingsUpdaterMixin:
         ).grid(row=1, column=0, columnspan=2, padx=4, pady=(2, 4), sticky="w")
 
         # 릴리즈 페이지 링크 버튼
-        self.view_releases_btn = ctk.CTkButton(
+        self.view_releases_btn = AppButton(
             inner,
             text=t("gui.settings.update.changelog"),
-            font=get_font(11),
+            font=get_font(12),
             width=160,
             height=26,
             fg_color="transparent",
-            text_color=COLOR_ACCENT[0],
-            hover_color=("#e9ecef", "#343a40"),
+            text_color=COLOR_ACCENT,
+            hover_color=COLOR_NEUTRAL,
             command=lambda: self.app._open_url(UPDATE_RELEASES_URL),
         )
         self.view_releases_btn.grid(row=1, column=2, padx=4, pady=(2, 4), sticky="e")
@@ -193,7 +194,7 @@ class SettingsUpdaterMixin:
         self.check_update_btn.configure(state="normal")
         self.update_status_lbl.configure(
             text=t("gui.settings.update.found_status", version=manifest.version),
-            text_color=COLOR_ACCENT[0],
+            text_color=COLOR_ACCENT,
         )
         proceed = messagebox.askyesno(
             t("gui.settings.update.found_title"),
@@ -213,7 +214,7 @@ class SettingsUpdaterMixin:
         self._download_cancel_event = threading.Event()
         self.update_status_lbl.configure(
             text=t("gui.settings.update.downloading_verify"),
-            text_color=COLOR_ACCENT[0],
+            text_color=COLOR_ACCENT,
         )
 
         def download_worker():

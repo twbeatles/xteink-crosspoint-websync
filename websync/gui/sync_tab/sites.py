@@ -51,7 +51,7 @@ class SyncSitesMixin:
                     site.get("limit", 5),
                     site.get("url"),
                 ),
-                tags=() if enabled else ("disabled",),
+                tags=() if enabled else ("muted",),
             )
         keep = [iid for iid in prev_selection if self.tree.exists(iid)]
         if keep:
@@ -64,12 +64,6 @@ class SyncSitesMixin:
                     "gui.sync.sites_summary", enabled=enabled_count, total=len(sites)
                 )
             )
-        if hasattr(self, "sites_empty_label"):
-            if sites:
-                self.sites_empty_label.place_forget()
-            else:
-                self.sites_empty_label.place(relx=0.5, rely=0.55, anchor="center")
-                self.sites_empty_label.lift()
         self._update_site_buttons()
         if hasattr(self, "_refresh_getting_started"):
             self._refresh_getting_started()
