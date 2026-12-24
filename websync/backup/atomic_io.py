@@ -6,12 +6,33 @@ import json
 import os
 import shutil
 import threading
+import time
 import uuid
 from typing import Any
 
 
 class JsonReadError(ValueError):
     """An existing JSON file could not be read completely and safely."""
+
+
+# Windows 는 대상 파일을 다른 핸들(읽기·백신·클라우드 동기화·동시 교체)이 잡고 있으면
+# os.replace 를 ACCESS_DENIED(5) / SHARING_VIOLATION(32)로 거부한다. 대기 합계 약 1.1초.
+_LOCK_WINERRORS = (5, 32)
+_REPLACE_ATTEMPTS = 10
+
+
+def _replace_with_retry(src: str, dst: str) -> None:
+    delay = 0.01
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError as exc:
+            locked = getattr(exc, "winerror", None) in _LOCK_WINERRORS
+            if not locked or attempt == _REPLACE_ATTEMPTS:
+                raise
+        time.sleep(delay)
+        delay = min(delay * 2, 0.2)
 
 
 def write_json_atomic(path: str, data: Any, *, indent: int = 2) -> None:
@@ -31,7 +52,7 @@ def write_json_atomic(path: str, data: Any, *, indent: int = 2) -> None:
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp_path, path)
+        _replace_with_retry(tmp_path, path)
     except Exception:
         if os.path.exists(tmp_path):
             try:

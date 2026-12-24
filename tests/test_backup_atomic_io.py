@@ -94,3 +94,56 @@ def test_read_json_checked_distinguishes_missing_from_corrupt():
             f.write('{"partial":')
         with pytest.raises(JsonReadError):
             read_json_checked(corrupt)
+
+
+def _locked_error() -> PermissionError:
+    error = PermissionError("locked")
+    error.winerror = 5
+    return error
+
+
+def test_write_json_atomic_retries_transient_lock(tmp_path, monkeypatch):
+    """대상 파일이 잠깐 잠겨도(읽기·백신·클라우드 동기화) 저장이 끝난다."""
+    import websync.backup.atomic_io as atomic_io
+
+    real_replace, calls = os.replace, []
+
+    def flaky(src, dst):
+        calls.append(src)
+        if len(calls) < 3:
+            raise _locked_error()
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky)
+    monkeypatch.setattr(atomic_io.time, "sleep", lambda _s: None)
+    target = tmp_path / "sites.json"
+    atomic_io.write_json_atomic(str(target), {"n": 1})
+    assert len(calls) == 3
+    assert json.loads(target.read_text(encoding="utf-8")) == {"n": 1}
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("winerror, expected_calls", ((5, 10), (None, 1)))
+def test_write_json_atomic_reports_persistent_errors(
+    tmp_path, monkeypatch, winerror, expected_calls
+):
+    """재시도는 상한이 있고, 잠금이 아닌 권한 오류는 바로 올린다."""
+    import websync.backup.atomic_io as atomic_io
+
+    calls = []
+
+    def denied(src, dst):
+        calls.append(src)
+        error = _locked_error()
+        error.winerror = winerror
+        raise error
+
+    monkeypatch.setattr(os, "replace", denied)
+    monkeypatch.setattr(atomic_io.time, "sleep", lambda _s: None)
+    target = tmp_path / "sites.json"
+    target.write_text('{"keep": true}', encoding="utf-8")
+    with pytest.raises(PermissionError):
+        atomic_io.write_json_atomic(str(target), {"n": 1})
+    assert len(calls) == expected_calls
+    assert json.loads(target.read_text(encoding="utf-8")) == {"keep": True}
+    assert not list(tmp_path.glob("*.tmp"))
