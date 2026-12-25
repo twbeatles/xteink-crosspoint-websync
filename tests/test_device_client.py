@@ -305,6 +305,29 @@ def test_upload_to_path_root_omits_params():
         os.remove(path)
 
 
+def test_upload_to_path_timeout_capped(monkeypatch):
+    from websync.upload.uploader import X3Uploader
+
+    c = X3DeviceClient("10.0.0.1")
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    monkeypatch.setattr(os.path, "getsize", lambda _path: 500 * 1024 * 1024)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".epub") as f:
+        f.write(b"data")
+        path = f.name
+    try:
+        with patch(
+            "websync.upload.device_client.requests.post", return_value=mock_resp
+        ) as mpost:
+            assert c.upload_to_path(path, remote_dir="/Books") is True
+        assert (
+            mpost.call_args.kwargs["timeout"]
+            == X3Uploader.UPLOAD_TIMEOUT_MAX_SECONDS
+        )
+    finally:
+        os.remove(path)
+
+
 def test_remote_file_exists():
     c = X3DeviceClient("10.0.0.1")
     with patch.object(

@@ -427,17 +427,20 @@ class X3DeviceClient:
             )
 
         dest = normalize_remote_path(remote_dir)
-        if safe_filename is None:
-            # uploader와 동일한 세니타이징 규칙
-            from websync.upload.uploader import X3Uploader
+        # uploader와 동일한 세니타이징 규칙·타임아웃 상한
+        from websync.upload.uploader import X3Uploader
 
+        if safe_filename is None:
             safe_filename = X3Uploader(host)._sanitize_filename(file_path)
 
         try:
             file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
         except OSError:
             file_size_mb = 1.0
-        timeout = int(self.UPLOAD_BASE_TIMEOUT + (file_size_mb * 5))
+        timeout = min(
+            int(self.UPLOAD_BASE_TIMEOUT + (file_size_mb * 5)),
+            X3Uploader.UPLOAD_TIMEOUT_MAX_SECONDS,
+        )
 
         url = f"http://{host}/upload"
         params = {}

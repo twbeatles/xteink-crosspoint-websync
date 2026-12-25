@@ -34,6 +34,7 @@ xteink-crosspoint-websync/
 │   │   ├── smoke.py           # --smoke 핵심 모듈 import 검증
 │   │   ├── frozen_cleanup.py  # one-file 종료 시 _MEI DLL 이동 (임시 폴더 경고창 방지)
 │   │   ├── article.py         # 기사 URL / synthetic key 유틸
+│   │   ├── atomic_fs.py       # 원자 교체 재시도 (Windows 잠금 대응)
 │   │   ├── update/            # 자동 업데이트 (constants/manifest/installer/service)
 │   │   ├── update_*.py        # 하위 호환 re-export → update/
 │   │   └── logger.py          # 날짜별 로그 파일
@@ -45,7 +46,11 @@ xteink-crosspoint-websync/
 │   │   ├── catalog.py         # JSON flatten 로드 (frozen _MEIPASS 포함)
 │   │   └── locales/           # ko.json / en.json
 │   ├── config/
-│   │   └── manager.py         # config.json CRUD — threading.Lock, deep merge, patch_fields
+│   │   ├── manager.py         # config.json CRUD — threading.Lock, deep merge, patch_fields
+│   │   ├── validator.py       # 구조 오류(거부) vs 의미 경고 분리
+│   │   ├── exceptions.py      # ConfigLoadError/SaveError/ConflictError
+│   │   ├── secrets.py         # 시크릿 마스킹·redact
+│   │   └── opml.py            # OPML 교환 (상한·XXE 방어·대소문자 변형 분리)
 │   ├── db/
 │   │   └── history.py         # SQLite 동기화 이력 — timeout=10.0
 │   ├── scrapers/
@@ -58,6 +63,8 @@ xteink-crosspoint-websync/
 │   ├── epub/
 │   │   ├── builder.py         # EPUB 빌더 파사드
 │   │   ├── css.py / cover.py / sanitize.py  # CSS·표지·본문 정제 (SRP)
+│   │   ├── filenames.py       # 파일명 정본 (hash·표시명·길이 상한)
+│   │   ├── images.py          # 이미지 에셋 (예산·대체 텍스트·초과 경고)
 │   │   └── themes/            # EPUB CSS 프리셋
 │   ├── upload/
 │   │   ├── device_ids.py      # 안정 기기 ID·alias_keys (여러 PC는 공유 devices 로 연결)
@@ -65,6 +72,7 @@ xteink-crosspoint-websync/
 │   │   ├── remote_path.py     # 원격 경로 유틸
 │   │   ├── sync_epub.py       # 동기화 EPUB 날짜 필터
 │   │   ├── errors.py          # DeviceClientError
+│   │   ├── local_path.py      # PC 저장명 정리·충돌 계획·원자 게시
 │   │   ├── uploader.py        # 무선 업로드
 │   │   └── device_client.py   # CrossPoint 파일 API 클라이언트
 │   ├── pipeline/
@@ -73,6 +81,11 @@ xteink-crosspoint-websync/
 │   │   ├── preview.py         # 프리뷰(스크래핑만, 파이프라인 락 공유)
 │   │   ├── selected_sync.py   # 선택 기사 동기화
 │   │   ├── epub_only.py       # 선택 기사로 EPUB만 생성 (전송·이력 없음, 프리뷰 "EPUB만 만들기")
+│   │   ├── news_retry.py      # 실험적 뉴스 EPUB 재전송 저장소
+│   │   ├── sources.py         # 피드 URL 기반 소스 식별 (표시명 분리)
+│   │   ├── upload_results.py  # 성공분 mark 엔트리 수집 헬퍼
+│   │   ├── statuses.py        # 파이프라인 상태 상수
+│   │   ├── log_util.py        # logger+콜백 로그 함수 생성
 │   │   ├── article_keys.py    # 기사 URL 키
 │   │   ├── summarizer.py      # AI 요약
 │   │   └── translator.py      # 번역
@@ -81,6 +94,7 @@ xteink-crosspoint-websync/
 │   │   ├── device_registry.py # 기본 기기(primary)·같은 설정 주소의 기기 ID를 합치고 alias_ids 유지
 │   │   ├── portable_cfg.py    # portable_data ↔ backup_sync 호환
 │   │   ├── local_import.py    # 실행 폴더 synced_posts·설정백업 JSON 이어받기
+│   │   ├── replicas.py        # .websync-replicas 스냅샷 병합
 │   │   ├── atomic_io.py / format.py  # history payload 의 devices[] 포함
 │   ├── integrations/
 │   │   ├── calibre.py         # calibredb.exe 래퍼
@@ -90,9 +104,11 @@ xteink-crosspoint-websync/
 │   ├── servers/
 │   │   ├── opds.py            # OPDS HTTP 서버
 │   │   ├── web_dashboard.py   # 하위 호환 re-export → dashboard/
+│   │   ├── http_lifecycle.py  # 진행 중 요청 추적·정상 종료 핸들러
 │   │   └── dashboard/         # session, templates_loader, handler, http_server, service
 │   ├── watch/
-│   │   └── calibre.py         # Calibre 폴더 감시 (watchdog)
+│   │   ├── calibre.py         # Calibre 폴더 감시 (watchdog)
+│   │   └── retry.py           # 영속 재시도 큐 (2초~300초 backoff)
 │   └── gui/
 │       ├── widgets.py         # 공통 위젯, 테마 색상 상수, 배율(tk_font/scaled_px)
 │       ├── dpi.py             # Windows DPI 인식 (첫 Tk 창보다 먼저)
@@ -102,6 +118,8 @@ xteink-crosspoint-websync/
 │       ├── settings_tab/      # 고급 설정 (servers/watch/ai_translation/backup_sync; EPUB 옵션은 sync_tab/epub_options)
 │       ├── tab_*.py           # 하위 호환 re-export (sync/device_files/settings)
 │       ├── app.py             # 하위 호환 re-export → app_core
+│       ├── config_recovery.py # 시작 설정 오류 시 명시적 복구
+│       ├── portable_wizard.py # 첫 실행 공유 폴더 연결 마법사
 │       ├── tab_calibre.py     # Calibre 서재 탭
 │       ├── tab_history.py     # 동기화 이력 탭
 │       └── bottom_bar.py      # 하단 진행도 및 로그 바
@@ -378,6 +396,30 @@ run_sync_pipeline()
 | 첫 실행 흐름 | 켜진 소스가 없으면 뉴스 동기화 탭 상단 "시작하기" 체크리스트, 동기화·미리보기 버튼은 소스 추가로 안내 (`_ensure_sites_ready`) |
 | 하단 바 | 실행 버튼 + 상태 줄(`_set_status(text, kind)`) + 접이식 로그. 취소 버튼은 작업 중에만 표시 |
 | 공통 위젯 | `widgets.make_button(kind=primary/secondary/danger)`, `Tooltip`, `CardFrame.header_right` 슬롯 |
+
+### 3-12. 추가 모듈 (2026-10~12 후속 구현)
+
+| 모듈 | 역할 |
+|------|------|
+| `core/atomic_fs.py` | 원자 교체 재시도 공용 헬퍼 (`replace_with_retry`, Windows 잠금 대응) |
+| `config/validator.py` | 구조 오류(거부) vs 의미 경고 분리 — `ValidationIssue(field, code, message)` |
+| `config/exceptions.py` | `ConfigLoadError` / `ConfigSaveError` / `ConfigConflictError` |
+| `config/secrets.py` | 시크릿 마스킹·redact (`SECRET_FIELD_PATHS`) |
+| `config/opml.py` | OPML 교환 (상한·XXE 방어·대소문자 변형 분리 집계) |
+| `pipeline/news_retry.py` | 실험적 뉴스 EPUB 재전송 저장소 (손상 시 격리) |
+| `pipeline/sources.py` | 피드 URL 기반 소스 식별 (표시 이름 분리) |
+| `pipeline/upload_results.py` | 성공분 mark 엔트리 수집 헬퍼 |
+| `pipeline/statuses.py` | 파이프라인 상태 상수 |
+| `pipeline/log_util.py` | logger+콜백 로그 함수 생성 |
+| `epub/filenames.py` | 파일명 정본 (hash·표시명·길이 상한) |
+| `epub/images.py` | 이미지 에셋 (예산·대체 텍스트·초과 경고) |
+| `upload/local_path.py` | PC 저장명 정리·충돌 계획·원자 게시 |
+| `backup/replicas.py` | `.websync-replicas` 스냅샷 병합 |
+| `watch/retry.py` | 영속 재시도 큐 (2초~300초 backoff) |
+| `servers/http_lifecycle.py` | 진행 중 요청 추적·정상 종료 핸들러 |
+| `servers/dashboard/service.py` | 대시보드 서버 시작/정지·진행 중 요청 기록 |
+| `gui/config_recovery.py` | 시작 설정 오류 시 명시적 복구 |
+| `gui/portable_wizard.py` | 첫 실행 공유 폴더 연결 마법사 |
 
 ---
 

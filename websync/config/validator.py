@@ -164,8 +164,21 @@ def validate_site_issues(site: object) -> list[ValidationIssue]:
     def add(field: str, message: str) -> None:
         issues.append(ValidationIssue(field, "invalid_value", message))
 
-    if not site.get("name", "").strip():
+    name = site.get("name", "").strip()
+    if not name:
         add("name", t("validator.site_name_empty"))
+    else:
+        from websync.epub.filenames import MAX_SITE_COMPONENT_LEN
+
+        if len(name) > MAX_SITE_COMPONENT_LEN:
+            add(
+                "name",
+                t(
+                    "validator.site_name_too_long",
+                    limit=MAX_SITE_COMPONENT_LEN,
+                    length=len(name),
+                ),
+            )
     url = site.get("url", "").strip()
     if not url:
         add("url", t("validator.url_empty"))

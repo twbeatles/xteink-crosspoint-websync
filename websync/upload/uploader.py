@@ -33,6 +33,8 @@ class X3Uploader:
     # 일시 오류 재시도 정책 (ISSUE-001): Timeout/연결 끊김/429·5xx만 재시도한다.
     DEFAULT_MAX_RETRIES = 1
     DEFAULT_RETRY_BACKOFF = 1.0
+    # 대용량 파일도 취소가 장시간 무응답이 되지 않도록 타임아웃 상한 (ISSUE-003).
+    UPLOAD_TIMEOUT_MAX_SECONDS = 300
 
     def __init__(
         self,
@@ -101,12 +103,14 @@ class X3Uploader:
         return mime or "application/octet-stream"
 
     def _calc_timeout(self, file_path: str) -> int:
-        """파일 크기 기반 가변 타임아웃 계산"""
+        """파일 크기 기반 가변 타임아웃 계산 (상한 적용)"""
         try:
             file_size_mb = os.path.getsize(file_path) / (1024 * 1024)
         except Exception:
             file_size_mb = 1.0
-        return int(25 + (file_size_mb * 5))
+        return min(
+            int(25 + (file_size_mb * 5)), self.UPLOAD_TIMEOUT_MAX_SECONDS
+        )
 
     @staticmethod
     def _is_retryable_status(status_code: int) -> bool:

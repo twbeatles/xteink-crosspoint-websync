@@ -7,6 +7,24 @@ on:
     branches: [main]
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - name: Install lint dependencies
+        # Pin the gate toolchain so a new upstream rule release cannot
+        # break the build without a deliberate pin bump.
+        run: python -m pip install 'ruff==0.17.8' 'pyright==1.1.414'
+      - name: Run ruff and pyright
+        run: |
+          python -m ruff check websync/ tests/ x3_websync.py
+          python -m pyright
+
   full-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -37,7 +55,7 @@ jobs:
       - name: Run platform and lifecycle contracts
         env:
           COVERAGE_FILE: "${{ runner.temp }}/.coverage"
-        run: python -m pytest tests/test_storage_isolation.py tests/test_job_lifecycle.py tests/test_dashboard_request_contract.py tests/test_http_server_lifecycle.py tests/test_cloud_replica_recovery.py tests/test_epub_offline_images.py tests/test_scheduler.py tests/test_audit_20261105.py tests/test_calibre.py tests/test_device_path_properties.py tests/test_pipeline_multiprocess_lock.py tests/test_source_to_device.py tests/test_base_scraper_session.py tests/test_pipeline_failure_recovery.py tests/test_pipeline_http_integration.py tests/test_update_installer.py tests/test_update_swap_regression.py tests/test_device_download_conflicts.py tests/test_backup_atomic_io.py tests/test_hidpi_and_frozen_cleanup.py -q --tb=short -ra -W error::RuntimeWarning
+        run: python -m pytest tests/test_storage_isolation.py tests/test_job_lifecycle.py tests/test_dashboard_request_contract.py tests/test_http_server_lifecycle.py tests/test_cloud_replica_recovery.py tests/test_epub_offline_images.py tests/test_scheduler.py tests/test_audit_20261105.py tests/test_calibre.py tests/test_device_path_properties.py tests/test_pipeline_multiprocess_lock.py tests/test_source_to_device.py tests/test_base_scraper_session.py tests/test_pipeline_failure_recovery.py tests/test_pipeline_http_integration.py tests/test_update_installer.py tests/test_update_swap_regression.py tests/test_device_download_conflicts.py tests/test_backup_atomic_io.py tests/test_atomic_replace_retry.py tests/test_hidpi_and_frozen_cleanup.py -q --tb=short -ra -W error::RuntimeWarning
 
   full-macos-optional:
     runs-on: macos-latest

@@ -520,6 +520,9 @@ def run_sync_pipeline_locked(
     # 합본 모드는 다이제스트 자체 성패로 판정 (ISSUE-003 — per_site와 분리).
     # 수집 단계 사이트 오류는 failed_sites/site_errors로 보존하고 partial로만 표시한다.
     if epub_merge_mode == "daily_digest" and digest_attempted:
+        if cancel_requested():
+            # 마지막 POST 도중 도착한 취소 — 전송분 이력은 유지하고 중단으로 보고한다.
+            return stop_cancelled()
         overall_ok = digest_success
         service._last_pipeline_result = {
             "status": COMPLETED,
@@ -586,6 +589,10 @@ def run_sync_pipeline_locked(
         )
         service._last_pipeline_result = {"status": NO_NEW, "success": True}
         return True
+
+    if cancel_requested():
+        # 마지막 POST 도중 도착한 취소 — 전송분 이력은 유지하고 중단으로 보고한다.
+        return stop_cancelled()
 
     log(
         t("pipeline.summary.done", ok=success_count, total=actual_work_sites)

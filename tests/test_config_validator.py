@@ -91,6 +91,17 @@ def test_validate_site_empty_name():
     assert any("이름" in e for e in errors)
 
 
+def test_validate_site_name_too_long():
+    site = {
+        "name": "뉴스" * 120,
+        "type": "rss",
+        "url": "https://example.com/feed",
+        "limit": 5,
+    }
+    errors = validate_site(site)
+    assert any("80" in e for e in errors)
+
+
 def test_validate_site_empty_url():
     site = {"name": "테스트", "type": "css", "url": "", "limit": 5}
     errors = validate_site(site)

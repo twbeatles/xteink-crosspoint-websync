@@ -73,3 +73,15 @@ def test_tail_text_short_and_empty_file(tmp_path):
     empty = tmp_path / "empty.log"
     empty.write_text("", encoding="utf-8")
     assert tail_text(str(empty)) == ""
+
+
+def test_tail_text_clips_single_huge_line(tmp_path):
+    from websync.servers.dashboard.handler import MAX_LOG_LINE_CHARS, tail_text
+
+    log = tmp_path / "huge_line.log"
+    log.write_text("head\n" + "x" * (MAX_LOG_LINE_CHARS + 100) + "\n", encoding="utf-8")
+    got = tail_text(str(log))
+    lines = got.splitlines()
+    assert lines[0] == "head"
+    assert len(lines[1]) <= MAX_LOG_LINE_CHARS + len("…[truncated]")
+    assert lines[1].endswith("…[truncated]")

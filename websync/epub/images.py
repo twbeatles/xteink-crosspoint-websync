@@ -67,6 +67,7 @@ class ImageAssets:
 
     def embed(self, html, source):
         soup = BeautifulSoup(html, "html.parser")
+        skipped = 0
         for image in soup.find_all("img"):
             url = urljoin(
                 source or "", str(image.get("src") or image.get("data-src") or "")
@@ -81,6 +82,8 @@ class ImageAssets:
                         self.cache[url] = self._download(url, source)
                     except Exception as error:
                         self.logger.warning("EPUB image omitted: %s", error)
+                else:
+                    skipped += 1
             asset = self.cache[url]
             if asset:
                 image["src"] = asset
@@ -88,4 +91,6 @@ class ImageAssets:
                     image.attrs.pop(attr, None)
             else:
                 image.replace_with(str(image.get("alt") or ""))
+        if skipped:
+            self.logger.warning("EPUB images skipped by budget: %d", skipped)
         return str(soup)

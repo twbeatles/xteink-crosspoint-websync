@@ -865,6 +865,7 @@
     "merge_mode": "epub_merge_mode: must be 'per_site' or 'daily_digest' (got: {value})",
     "theme": "epub_theme: must be one of {themes} (got: {value})",
     "site_name_empty": "Site name is empty",
+    "site_name_too_long": "Site name must be at most {limit} characters (got: {length})",
     "url_empty": "URL is empty",
     "url_scheme": "URL must start with http:// or https:// (got: {url})",
     "invalid_type": "Invalid type: {type}",

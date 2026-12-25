@@ -77,6 +77,7 @@ a = Analysis(
         'cryptography.hazmat.primitives.asymmetric.ed25519',
         'websync', 'websync.core', 'websync.core.paths', 'websync.core.logger',
         'websync.core.process_lock', 'websync.core.article', 'websync.core.types',
+        'websync.core.atomic_fs',
         'websync.core.update_constants', 'websync.core.update_manifest',
         'websync.core.update_installer', 'websync.core.update_service',
         'websync.core.update', 'websync.core.update.constants',

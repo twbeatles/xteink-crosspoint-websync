@@ -8,7 +8,13 @@ import re
 import pytest
 
 from websync.epub.builder import EpubBuilder
-from websync.epub.filenames import batch_digest, display_title, epub_basename
+from websync.epub.filenames import (
+    MAX_SITE_COMPONENT_LEN,
+    batch_digest,
+    display_title,
+    epub_basename,
+    safe_site_component,
+)
 from websync.upload.sync_epub import parse_sync_epub_date
 
 
@@ -46,6 +52,27 @@ def test_epub_basename_plain():
     assert (
         epub_basename("Daily_Digest", "2026-11-02", "deadbeef")
         == "Daily_Digest_2026-11-02_deadbeef.epub"
+    )
+
+
+def test_empty_site_name_falls_back_to_site():
+    assert safe_site_component("***") == "site"
+    assert (
+        epub_basename("site", "2026-12-25", "deadbeef")
+        == "site_2026-12-25_deadbeef.epub"
+    )
+    assert display_title("site_2026-12-25_deadbeef.epub") == "site (2026-12-25)"
+
+
+def test_long_site_name_is_capped_and_unique():
+    long_name = "뉴스" * 120
+    safe = safe_site_component(long_name)
+    assert len(safe) <= MAX_SITE_COMPONENT_LEN
+    assert len(epub_basename(safe, "2026-12-25", "deadbeef")) <= 255
+    other = safe_site_component("가나" + "뉴스" * 119)
+    assert safe != other
+    assert epub_basename(safe, "2026-12-25", "deadbeef") != epub_basename(
+        other, "2026-12-25", "deadbeef"
     )
 
 

@@ -865,6 +865,7 @@
     "merge_mode": "epub_merge_mode: 'per_site' 또는 'daily_digest'여야 합니다 (현재: {value})",
     "theme": "epub_theme: {themes} 중 하나여야 합니다 (현재: {value})",
     "site_name_empty": "사이트 이름이 비어있습니다",
+    "site_name_too_long": "사이트 이름은 {limit}자 이하여야 합니다 (현재: {length}자)",
     "url_empty": "URL이 비어있습니다",
     "url_scheme": "URL은 http:// 또는 https://로 시작해야 합니다 (현재: {url})",
     "invalid_type": "타입이 유효하지 않습니다: {type}",

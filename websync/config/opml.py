@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 from lxml import etree
 
+from websync.core.atomic_fs import replace_with_retry
 from websync.i18n import t
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -140,7 +141,7 @@ def write_subscriptions(path: str, sites: list[dict]) -> None:
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.replace(path)
+        replace_with_retry(temporary, path)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

@@ -13,6 +13,9 @@ from datetime import datetime
 
 DIGEST_PREFIX = "Daily_Digest"
 
+# Windows 파일명 255자 상한: 날짜·해시·확장자(~25자)를 제외하고 사이트 부분 상한.
+MAX_SITE_COMPONENT_LEN = 80
+
 # hash8·시각·전송 hash는 각각 선택 — 옛 형식(`사이트_날짜.epub`)도 읽는다.
 _GENERATED = re.compile(
     r"^(?P<prefix>.+?)_(?P<date>\d{4}-\d{2}-\d{2})"
@@ -42,8 +45,12 @@ def batch_digest(articles) -> str:
 
 
 def safe_site_component(site_name: str) -> str:
-    """파일명에 쓰는 사이트 이름 (영숫자·한글·공백·_·-만, 공백은 _)."""
+    """파일명에 쓰는 사이트 이름 (영숫자·한글·공백·_·-만, 공백은 _, 최대 길이 상한)."""
     kept = "".join(c for c in site_name if c.isalnum() or c in (" ", "_", "-")).strip()
+    if len(kept) > MAX_SITE_COMPONENT_LEN:
+        kept = kept[:MAX_SITE_COMPONENT_LEN].rstrip()
+    if not kept:
+        kept = "site"
     return kept.replace(" ", "_")
 
 

@@ -20,6 +20,7 @@ from websync.config.validator import (
     validate_config_structure,
     validate_site_issues,
 )
+from websync.core.atomic_fs import replace_with_retry
 from websync.core.paths import PROJECT_ROOT, resolve_path
 from websync.core.process_lock import ProcessFileLock
 from websync.i18n import t
@@ -222,7 +223,7 @@ class ConfigManager:
                         )
                         handle.flush()
                         os.fsync(handle.fileno())
-                    os.replace(tmp, self.config_path)
+                    replace_with_retry(tmp, self.config_path)
                 finally:
                     if os.path.exists(tmp):
                         os.remove(tmp)
@@ -475,7 +476,7 @@ class ConfigManager:
                     shutil.copy2(self.config_path, bak_path)
                 except OSError:
                     pass
-            os.replace(tmp_path, self.config_path)
+            replace_with_retry(tmp_path, self.config_path)
         except ConfigSaveError:
             raise
         except Exception as e:

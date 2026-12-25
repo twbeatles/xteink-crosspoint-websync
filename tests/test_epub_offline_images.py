@@ -85,6 +85,25 @@ def test_bad_images_become_alt_text(tmp_path, monkeypatch, content):
         assert not any(name.startswith("EPUB/images/") for name in archive.namelist())
 
 
+def test_budget_exceeded_images_warn_and_use_alt_text(caplog):
+    import logging
+    import time
+
+    from websync.epub.images import ImageAssets
+
+    assets = ImageAssets(book=None, logger=logging.getLogger("test-image-budget"))
+    assets.deadline = time.monotonic() - 1.0
+    with caplog.at_level(logging.WARNING, logger="test-image-budget"):
+        out = assets.embed(
+            '<p><img src="http://example.com/a.jpg" alt="대체"/>'
+            '<img src="http://example.com/b.jpg" alt="둘째"/></p>',
+            "http://example.com/",
+        )
+    assert "대체" in out and "둘째" in out
+    assert "example.com/a.jpg" not in out
+    assert any("budget" in record.message for record in caplog.records)
+
+
 def test_public_article_cannot_fetch_private_image(tmp_path, monkeypatch):
     fetch = MagicMock()
     monkeypatch.setattr("websync.epub.images.fetch_url", fetch)

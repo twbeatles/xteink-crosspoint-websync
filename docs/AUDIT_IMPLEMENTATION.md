@@ -324,3 +324,46 @@ coverage 실행 시 COVERAGE_FILE을 임시 경로로 지정한다. 사용자 co
 - 관련 영역 재실행: 재시도 저장소 6 passed, OPML·팩토리·i18n 11 passed, 미리보기 8 passed, DB 18 passed, 설정 53 passed, 대시보드 20 passed, 서버 수명주기 5 passed. `ruff check`(변경 파일)·`pyright`(0 errors)·`x3_websync.py --smoke` 통과.
 - 계약에 따르면 릴리즈 판정은 GitHub Actions 전체 suite passed로 확인한다.
 - 실행하지 않은 것: 실기기 전송·수신, 라이브 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 실등록, frozen EXE 빌드.
+
+## 2026-12-25 후속 구현
+
+[PROJECT_AUDIT.md](../PROJECT_AUDIT.md) 2026-12-25 감사의 §7 권고 전체(ISSUE-001~004, tail_text 상한, 문서 갱신, CI 게이트)를 같은 작업트리에서 반영했다.
+
+### 감사 권고 대조표
+
+| 권고 | 상태 | 변경·회귀 테스트 |
+|---|---|---|
+| ISSUE-001: 이미지 예산 초과 skip 경고 | 수정 | `ImageAssets.embed`가 예산 초과분을 집계해 warning 1건 기록(동작 유지). `tests/test_epub_offline_images.py` 1건 신설(네트워크 없이 alt 유지+warning 확인) |
+| ISSUE-002: 파일명 길이 상한 + 대화상자 검증 | 수정 | `safe_site_component` 80자 상한(`MAX_SITE_COMPONENT_LEN`), `validate_site_issues` 길이 검사(`validator.site_name_too_long`, ko/en) — 저장 대화상자는 기존 검증 호출로 자동 적용. `tests/test_epub_filenames.py`·`tests/test_config_validator.py` 각 1건 추가 |
+| ISSUE-003: 업로드 타임아웃 상한 | 수정 | `_calc_timeout`·`device_client` 단건 경로 모두 `min(computed, 300)`(`X3Uploader.UPLOAD_TIMEOUT_MAX_SECONDS`). `tests/test_uploader.py`·`tests/test_device_client.py` 각 1건 추가 |
+| ISSUE-004: 로컬 교체 재시도 공용화 | 수정 | `core/atomic_fs.py` 신설(`replace_with_retry`), `backup/atomic_io` 위임, 설정 저장·복구·OPML 내보내기 3곳 적용, spec hiddenimports 추가. `tests/test_atomic_replace_retry.py` 4건 신설, `tests/test_backup_atomic_io.py` 2곳 seam 참조만 이동(단언 동일) |
+| tail_text 장문 줄 상한 | 수정 | `MAX_LOG_LINE_CHARS`(64KB) 초과 줄 절단+`…[truncated]` 표시. `tests/test_dashboard_log_mtime.py` 1건 추가 |
+| CLAUDE.md·AGENTS.md 구조도 | 수정 | §2 트리 누락 19개 모듈 반영 + §3-12 추가 모듈표 신설(두 파일 동일) |
+| 취소 정책 문서화 | 수정 | `docs/DEVELOPER.md` §3 취소 행에 협력 취소+300초 상한 명시, 이미지 예산 행 추가 |
+| CI 정적 검사 게이트 | 수정 | `test.yml`에 `lint` 잡 추가(`ruff check`+`pyright`, 핀 고정), Windows 계약 목록에 `test_atomic_replace_retry.py` 추가 |
+
+### 실제 검증 근거
+
+- 로컬 전체 suite(Windows, Python 3.15, CI와 같은 `-W error::RuntimeWarning`): 최종 **905 passed, 34 skipped**. 직전 실행은 감사서 후속줄 계약(`# Project Audit` 시작, `> 후속 개선:` 날짜 줄, 본 문서 링크) 미준수 1건이었으며, 감사서 §10을 추가한 뒤 최종 실행으로 해소했다.
+- 관련 영역 재실행: 이미지·파일명·검증기·i18n 41 passed, 업로더·기기 클라이언트 46 passed, 원자 교체·백업·설정·OPML 70 passed, 대시보드 로그·서버 26 passed.
+- `ruff check`(전체)·`pyright`(0 errors)·`x3_websync.py --smoke` 통과. `ruff format --check`는 repo 게이트가 아니며 기존 코드도 미준수라 적용하지 않았다.
+- 실행하지 않은 것: 실기기 전송·수신, 실시간 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 등록, frozen EXE 빌드·실행, macOS 알림 경로.
+
+## 2026-12-25 후속 구현 (2차)
+
+같은 날짜 1차 구현(§7 전체) 이후 추가 탐색에서 확정한 3건을 반영했다.
+
+### 추가 권고 대조표
+
+| 권고 | 상태 | 변경·회귀 테스트 |
+|---|---|---|
+| 최종 POST 도중 취소의 완료 오보고 | 수정 | 판정 시점 취소 플래그가 살아 있으면 전송분 이력은 유지하고 중단(`cancelled`, False)으로 보고(per_site·daily_digest 공통). `tests/test_pipeline_cancel_push.py` 1건 추가(구버전 코드에서 실패 확인 후 수정본 통과) |
+| PC 다운로드 덮어쓰기 교체 재시도 | 수정 | `publish_local_download(overwrite=True)`에 `replace_with_retry` 적용. `tests/test_atomic_replace_retry.py` 1건 추가 |
+| 전부 기호인 사이트 이름의 빈 파일명 | 수정 | `safe_site_component` 빈 결과 시 `"site"` 폴백(표시명 `site (날짜)`). `tests/test_epub_filenames.py` 1건 추가 |
+| DEVELOPER.md §1 모듈 표 | 수정 | `atomic_fs`·`filenames/images`·`local_path`·재시도 큐 반영 |
+
+### 실제 검증 근거
+
+- 로컬 전체 suite(Windows, Python 3.15, CI와 같은 `-W error::RuntimeWarning`): 최종 **908 passed, 34 skipped**. 신규 취소 테스트는 구버전 코드에서 실패함을 먼저 확인했다.
+- `ruff check`(전체)·`pyright`(0 errors)·`x3_websync.py --smoke` 통과.
+- 실행하지 않은 것: 실기기 전송·수신, 실시간 수집(`WEBSYNC_LIVE_CONTRACTS=1`), macOS·Linux 네이티브 스케줄러 등록, frozen EXE 실기기 실행, macOS 알림 경로.

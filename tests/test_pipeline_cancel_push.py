@@ -169,6 +169,79 @@ def test_success_then_cancel_then_exception_before_push_attempts_push(tmp_path):
         srv.stop()
 
 
+def test_cancel_during_final_post_reports_cancelled_but_keeps_history(tmp_path):
+    """마지막 POST 도중 취소: 전송분 이력은 유지하고 중단으로 보고한다.
+
+    진행 중 POST는 강제 종료하지 않으므로 전송·이력은 정상 확정되지만,
+    판정 시점의 취소 플래그가 살아 있으면 완료 토스트 대신 중단으로 보고한다.
+    """
+    import threading
+    import time
+
+    srv = FakeCrosspointServer().start()
+    try:
+        svc, db = _make_service(
+            str(tmp_path), srv.host, backup=_shared_backup(str(tmp_path))
+        )
+        srv.state.slow_upload_sec = 3.0
+
+        def _fetch(site):
+            return [
+                {
+                    "title": f"t-{site['name']}",
+                    "url": f"https://x.example/{site['name']}",
+                    "content": "<p>x</p>",
+                }
+            ]
+
+        scraper = MagicMock()
+        scraper.fetch_articles.side_effect = _fetch
+        scraper.last_fetch_stats = {}
+        outcome = {}
+
+        def _run():
+            outcome["ok"] = svc.run_sync_pipeline(log_callback=lambda _m: None)
+
+        with (
+            patch.object(ScraperFactory, "get_scraper", return_value=scraper),
+            patch.object(
+                svc.backup_sync, "pull", return_value={"ok": True, "skipped": True}
+            ),
+            patch.object(svc.backup_sync, "push", return_value={"ok": True}),
+            patch("websync.integrations.notifier.ToastNotifier.show_toast"),
+        ):
+            thread = threading.Thread(target=_run, daemon=True)
+            svc.attach_pipeline_thread(thread)
+            thread.start()
+            output_dir = os.path.join(str(tmp_path), "output")
+            deadline = time.monotonic() + 30
+            epubs: list[str] = []
+            while thread.is_alive() and time.monotonic() < deadline:
+                try:
+                    epubs = [
+                        f for f in os.listdir(output_dir) if f.endswith(".epub")
+                    ]
+                except OSError:
+                    epubs = []
+                if len(epubs) >= 2:
+                    break
+                time.sleep(0.05)
+            assert len(epubs) >= 2, "both site EPUBs must be built (uploads in flight)"
+            svc.request_cancel()
+            thread.join(timeout=60)
+            assert not thread.is_alive()
+        assert outcome["ok"] is False
+        assert svc.get_last_pipeline_result()["status"] == "cancelled"
+        # 전송은 끝났으므로 이력은 정상 기록된다(기기에는 파일이 있다).
+        assert set(_rows(db)) == {
+            ("https://x.example/S0", "dev_primary"),
+            ("https://x.example/S1", "dev_primary"),
+        }
+        assert not svc.is_pipeline_running()
+    finally:
+        srv.stop()
+
+
 def test_cancelled_status_survives_push_failure(tmp_path):
     """Normal cancel path: a failing push must not overwrite 'cancelled'."""
     srv = FakeCrosspointServer().start()

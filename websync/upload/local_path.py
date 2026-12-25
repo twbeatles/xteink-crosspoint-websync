@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 
+from websync.core.atomic_fs import replace_with_retry
+
 # Windows에서 파일명에 쓸 수 없는 문자. ':'는 드라이브 상대 경로(C:x)와 ADS(a:b)도 만든다.
 _FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _RESERVED = (
@@ -40,7 +42,7 @@ def publish_local_download(
     Filesystems without a no-replace primitive fail safely instead.
     """
     if overwrite:
-        os.replace(temp_path, local_path)
+        replace_with_retry(temp_path, local_path)
     elif os.name == "nt":
         # Windows rename fails if the destination exists (also on FAT volumes).
         os.rename(temp_path, local_path)

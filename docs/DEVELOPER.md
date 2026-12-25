@@ -13,20 +13,20 @@
 xteink-crosspoint-websync/
 ├── x3_websync.py              # 진입점 (CLI/GUI 분기; 락/스모크는 core/)
 ├── websync/                  # 메인 패키지
-│   ├── core/                 # paths, article, logger, process_lock, instance_lock, smoke, frozen_cleanup, update/
+│   ├── core/                 # paths, article, logger, process_lock, instance_lock, smoke, frozen_cleanup, atomic_fs, update/
 │   ├── cli/                  # --apply-update 헬퍼
 │   ├── i18n/                 # t(), OS 언어 감지, locales/ko.json·en.json
 │   ├── config/               # ConfigManager, validator
 │   ├── db/                   # SyncHistoryDb
 │   ├── scrapers/             # 스크래퍼 + factory + 한국 프리셋
-│   ├── epub/                 # builder + css/cover/sanitize + themes/
-│   ├── upload/               # uploader, device_ids, device_client, host, remote_path
+│   ├── epub/                 # builder + css/cover/sanitize + themes/ + filenames/images
+│   ├── upload/               # uploader, device_ids, device_client, host, remote_path, local_path
 │   ├── pipeline/             # service 파사드 + sync/preview/selected
 │   ├── backup/               # 공유 정본 + device_registry (기기 ID↔주소)
 │   ├── integrations/         # Calibre, ToastNotifier
 │   ├── scheduler/            # schtasks / launchd / crontab
 │   ├── servers/              # OPDS + web dashboard
-│   ├── watch/                # Calibre 폴더 감시
+│   ├── watch/                # Calibre 폴더 감시 + 영속 재시도 큐
 │   └── gui/                  # app_core, sync_tab, device_files, settings_tab …
 ├── tests/                    # pytest
 ├── scripts/                  # 마이그레이션·실사이트 검증 등
@@ -36,20 +36,20 @@ xteink-crosspoint-websync/
 | 패키지 | 역할 |
 |--------|------|
 | `x3_websync.py` | 진입점 — GUI / `--sync` / `--smoke`(핵심 모듈 import + i18n 카탈로그) |
-| `websync.core` | 경로, 로깅, 프로세스 락, GUI 인스턴스 락, 스모크, one-file 종료 정리(`frozen_cleanup`), 기사 URL 유틸, `update/` |
+| `websync.core` | 경로, 로깅, 프로세스 락, GUI 인스턴스 락, 스모크, one-file 종료 정리(`frozen_cleanup`), 원자 교체 재시도(`atomic_fs`), 기사 URL 유틸, `update/` |
 | `websync.cli` | `--apply-update` 헬퍼 (`update_apply`) |
 | `websync.i18n` | UI 언어 감지(`auto`/`ko`/`en`)와 JSON 카탈로그 `t()` |
 | `websync.config` | `config.json` CRUD, 검증, secrets 마스킹 유틸 |
 | `websync.pipeline` | 동기화·프리뷰·선택 전송 오케스트레이션 (`upload_results` 공통 헬퍼), `epub_only` — 선택 기사로 EPUB만 생성(전송·이력 없음) |
 | `websync.scrapers` | 사이트별 수집기 + `ScraperFactory` + 프리셋 |
-| `websync.epub` | EPUB 빌드 (테마·표지·정제) |
-| `websync.upload` | 무선 업로드, 기기 파일 API |
+| `websync.epub` | EPUB 빌드 (테마·표지·정제·파일명·이미지 예산) |
+| `websync.upload` | 무선 업로드, 기기 파일 API, PC 다운로드(`local_path`) |
 | `websync.db` | 전송 이력 SQLite |
 | `websync.backup` | OneDrive 등 폴더 미러 (sites/이력) |
 | `websync.gui` | CustomTkinter GUI. 첫 Tk 창 전에 `dpi.enable_dpi_awareness()`를 호출하고, tk/ttk 위젯은 `widgets.tk_font()`·`scaled_px()`로 배율을 맞춘다 |
 | `websync.scheduler` | OS 스케줄 등록 |
 | `websync.servers` | OPDS · 웹 대시보드 |
-| `websync.watch` | Calibre 폴더 감시 |
+| `websync.watch` | Calibre 폴더 감시 + 영속 재시도 큐 |
 
 ---
 
@@ -113,7 +113,7 @@ python -m pytest tests/test_scraper_fixtures.py tests/test_brunch_scraper.py -q
 | GUI 첫 실행 흐름 | 켜진 소스가 없으면 "시작하기" 체크리스트 표시, 동기화·프리뷰는 `_ensure_sites_ready()` 로 소스 추가/켜기 안내 후 중단 |
 | GUI EPUB 옵션 | 글꼴·크기·줄 간격·표지·테마·사용자 CSS·병합 방식은 `gui/sync_tab/epub_options.py` 한 카드. 범위 밖 값은 `parse_font_size`/`parse_line_height` 로 보정 후 입력칸에 반영. 설정 로드 시에는 저장하지 않음 |
 | 웹 대시보드 동기화 | `begin_sync_pipeline_async` — 락 선점 후 수락/거부를 즉시 반환 (`POST /api/sync` → 202/409). 취소는 `POST /api/cancel` → `request_cancel()` |
-| 동기화 취소 | GUI **취소** 또는 `SyncService.request_cancel()` — 사이트 경계와 기기별 업로드 배치 시작 전에 중단 (`status=cancelled`) |
+| 동기화 취소 | GUI **취소** 또는 `SyncService.request_cancel()` — 사이트 경계와 기기별 업로드 배치 시작 전에 중단 (`status=cancelled`). 진행 중 POST는 강제 종료하지 않고 타임아웃까지 대기하며, 파일 크기 기반 타임아웃은 300초 상한 (`X3Uploader.UPLOAD_TIMEOUT_MAX_SECONDS`) |
 | GUI 워커 복구 | `_start_pipeline_ui_task` — 동기화·프리뷰·선택 동기화 워커 예외 시에도 버튼·진행률을 복구하고 오류 대화상자 표시. `_save_ui_settings()`가 False(검증·저장 실패)면 동기화·예약·전송을 시작하지 않으며 실행 중 설정도 바꾸지 않음 |
 | 프로세스 락 경로 | `PROJECT_ROOT/x3_websync_pipeline.lock` (휴대용 다중 설치가 서로 막히지 않음) |
 | 스크래핑 URL | `fetch_url` 은 http(s)만 허용, 본문 16MB 상한. 잘못된 스킴 사이트는 파이프라인에서 스킵 |
@@ -124,6 +124,7 @@ python -m pytest tests/test_scraper_fixtures.py tests/test_brunch_scraper.py -q
 | 레거시 이력 `*` | 동기화 시작 시 기본 기기로 `remap_legacy_star_to_device` |
 | config 충돌 | GUI `_safe_save_config` 는 revision CAS + 병합 재시도(최대 3회) |
 | AI 요약·번역 실패 | 주입된 `service.logger` 로 warning 노출(조용한 스킵 지양) |
+| 이미지 예산 초과 | 책당 30초·32장·24MB 초과분은 대체 텍스트로 두고 warning 1건을 남김 (`ImageAssets.embed`) — 실패가 아니라 생략이며 진단용 |
 
 ### 보안·프라이버시
 

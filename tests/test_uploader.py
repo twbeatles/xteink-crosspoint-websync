@@ -71,6 +71,14 @@ def test_calc_timeout_scales_with_size():
         os.remove(path)
 
 
+def test_calc_timeout_has_upper_bound(monkeypatch):
+    u = X3Uploader("127.0.0.1")
+    monkeypatch.setattr(os.path, "getsize", lambda _path: 500 * 1024 * 1024)
+    assert u._calc_timeout("/fake/big.epub") == X3Uploader.UPLOAD_TIMEOUT_MAX_SECONDS
+    monkeypatch.setattr(os.path, "getsize", lambda _path: 1024 * 1024)
+    assert u._calc_timeout("/fake/small.epub") == 30
+
+
 def test_upload_to_targets_all_success():
     u = X3Uploader("10.0.0.1", devices=[{"name": "B", "ip": "10.0.0.2"}])
     with tempfile.NamedTemporaryFile(delete=False, suffix=".epub") as f:

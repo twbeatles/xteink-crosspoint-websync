@@ -23,6 +23,18 @@ if TYPE_CHECKING:
     from websync.servers.dashboard.http_server import DashboardHTTPServer
 
 
+MAX_LOG_LINE_CHARS = 64 * 1024  # 단일 장문 줄 상한 (잘라내고 표시)
+
+
+def _clip_long_lines(text: str, *, max_chars: int = MAX_LOG_LINE_CHARS) -> str:
+    clipped = []
+    for line in text.splitlines():
+        if len(line) > max_chars:
+            line = line[:max_chars] + "…[truncated]"
+        clipped.append(line)
+    return "\n".join(clipped)
+
+
 def tail_text(path: str, *, max_lines: int = 100, chunk_size: int = 64 * 1024) -> str:
     """Read at most the last max_lines without loading the whole file.
 
@@ -38,7 +50,10 @@ def tail_text(path: str, *, max_lines: int = 100, chunk_size: int = 64 * 1024) -
             size -= step
             f.seek(size)
             data = f.read(step) + data
-    return "\n".join(data.decode("utf-8", errors="replace").splitlines()[-max_lines:])
+    text = "\n".join(
+        data.decode("utf-8", errors="replace").splitlines()[-max_lines:]
+    )
+    return _clip_long_lines(text)
 
 
 class DashboardHandler(GracefulHTTPHandler):

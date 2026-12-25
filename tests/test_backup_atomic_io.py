@@ -105,6 +105,7 @@ def _locked_error() -> PermissionError:
 def test_write_json_atomic_retries_transient_lock(tmp_path, monkeypatch):
     """대상 파일이 잠깐 잠겨도(읽기·백신·클라우드 동기화) 저장이 끝난다."""
     import websync.backup.atomic_io as atomic_io
+    import websync.core.atomic_fs as atomic_fs
 
     real_replace, calls = os.replace, []
 
@@ -115,7 +116,7 @@ def test_write_json_atomic_retries_transient_lock(tmp_path, monkeypatch):
         real_replace(src, dst)
 
     monkeypatch.setattr(os, "replace", flaky)
-    monkeypatch.setattr(atomic_io.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(atomic_fs.time, "sleep", lambda _s: None)
     target = tmp_path / "sites.json"
     atomic_io.write_json_atomic(str(target), {"n": 1})
     assert len(calls) == 3
@@ -129,6 +130,7 @@ def test_write_json_atomic_reports_persistent_errors(
 ):
     """재시도는 상한이 있고, 잠금이 아닌 권한 오류는 바로 올린다."""
     import websync.backup.atomic_io as atomic_io
+    import websync.core.atomic_fs as atomic_fs
 
     calls = []
 
@@ -139,7 +141,7 @@ def test_write_json_atomic_reports_persistent_errors(
         raise error
 
     monkeypatch.setattr(os, "replace", denied)
-    monkeypatch.setattr(atomic_io.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(atomic_fs.time, "sleep", lambda _s: None)
     target = tmp_path / "sites.json"
     target.write_text('{"keep": true}', encoding="utf-8")
     with pytest.raises(PermissionError):
